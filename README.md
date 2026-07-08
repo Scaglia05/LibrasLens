@@ -8,7 +8,7 @@ Diferente de abordagens tradicionais baseadas em sequências temporais (LSTM), e
 
 ## 👥 Equipe e Orientação
 
-* **Integrantes:** Guilherme Augusto Scaglia, João Pedro Denardo e Pedro Henrique Oliveira de Souza.
+* **Integrantes:** Guilherme Augusto Scaglia.
 * **Instituição:** Engenharia da Computação — Fundação Hermínio Ometto (FHO).
 * **Orientador:** Prof. Renato Cagnin.
 
