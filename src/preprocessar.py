@@ -1,11 +1,16 @@
 import pandas as pd
 import numpy as np
 import os
+from pathlib import Path
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder
 
 # --- CONFIGURAÇÕES ---
-ARQUIVO_CSV = 'dataset_pontos/dados_libras.csv'
+# Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
+RAIZ = Path(__file__).resolve().parent.parent
+ARQUIVO_CSV = RAIZ / "data" / "pontos" / "dados_libras.csv"
+DIR_PRONTOS = RAIZ / "data_ready"
+DIR_MODELOS = RAIZ / "models"
 
 def preparar_dados_pontos():
     print("🔍 Iniciando pré-processamento de Landmarks...")
@@ -27,7 +32,9 @@ def preparar_dados_pontos():
     y_encoded = le.fit_transform(y)
     
     # Salva as classes para o App usar na tradução
-    np.save('classes.npy', le.classes_)
+    # models/ nao vai para o git, entao nao existe em um clone novo
+    os.makedirs(DIR_MODELOS, exist_ok=True)
+    np.save(DIR_MODELOS / "classes.npy", le.classes_)
     print(f"✅ Classes mapeadas: {le.classes_}")
 
     # 4. NORMALIZAÇÃO (Ponto fundamental para o Artigo)
@@ -49,12 +56,12 @@ def preparar_dados_pontos():
     )
 
     # 6. SALVAR DADOS PRONTOS PARA O TREINO
-    if not os.path.exists('data_ready'): os.makedirs('data_ready')
+    os.makedirs(DIR_PRONTOS, exist_ok=True)
     
-    np.save('data_ready/X_train.npy', X_train)
-    np.save('data_ready/X_test.npy', X_test)
-    np.save('data_ready/y_train.npy', y_train)
-    np.save('data_ready/y_test.npy', y_test)
+    np.save(DIR_PRONTOS / "X_train.npy", X_train)
+    np.save(DIR_PRONTOS / "X_test.npy", X_test)
+    np.save(DIR_PRONTOS / "y_train.npy", y_train)
+    np.save(DIR_PRONTOS / "y_test.npy", y_test)
 
     print(f"✅ Pré-processamento concluído!")
     print(f"📊 Total de amostras: {len(X)}")

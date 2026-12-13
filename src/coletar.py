@@ -2,11 +2,14 @@ import cv2
 import numpy as np
 import os
 import winsound
+from pathlib import Path
 import mediapipe as mp
 import pandas as pd
 
 # --- CONFIGURAÇÕES DO PLANO 2.0 ---
-DIR_DATASET = 'dataset_pontos'
+# Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
+RAIZ = Path(__file__).resolve().parent.parent
+DIR_DATASET = RAIZ / "data" / "pontos"
 # Landmarks são tão precisos que você precisa de BEM MENOS amostras que imagens
 AMOSTRAS_POR_LETRA = 500  
 COLUNAS = [f'p{i}_{e}' for i in range(21) for e in ['x', 'y', 'z']] + ['label']

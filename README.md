@@ -31,7 +31,7 @@ O desenvolvimento deste projeto foi rigorosamente documentado num artigo cientí
 
 | Arquivo | Formato | Link de Acesso |
 | :--- | :---: | :--- |
-| **Artigo Científico - LibrasLens** | `PDF` | [📥 Clique aqui para baixar/visualizar](./Artigos/Reconhecimento_de_LIBRAS_em_Tempo_Real_via_MLP.pdf) |
+| **Artigo Científico - LibrasLens** | `PDF` | [📥 Clique aqui para baixar/visualizar](./docs/artigo/Reconhecimento_de_LIBRAS_em_Tempo_Real_via_MLP.pdf) |
 
 ---
 
@@ -66,44 +66,65 @@ pip install -r requirements.txt
 
 ---
 
+## 🗂️ Estrutura do Projeto
+
+```
+src/               app.py, coletar.py, preprocessar.py, treinar.py
+data/pontos/       dados_libras.csv (base usada no treino)
+data/imagens/      imagens (não usadas pelos scripts)
+data/letras/       CSVs por letra (não usados pelos scripts)
+data/legado/       banco_dados_libras.csv (não usado pelos scripts)
+docs/artigo/       artigo do projeto
+docs/referencias/  trabalhos de terceiros e enunciado
+models/            modelo e classes.npy (gerados, fora do git)
+```
+
+---
+
 ## 📂 Guia de Execução
 
 Siga a sequência lógica do projeto para replicar os resultados:
 
-### Passo 1: Coleta de Dados (`1_coleta_dados.py`)
+### Passo 1: Coleta de Dados (`src/coletar.py`)
 
 Abre a webcam para capturar as coordenadas dos sinais e gerar o dataset autoral.
 
-* **Saída:** Arquivo `dataset.csv`.
+```powershell
+python src/coletar.py
 
-### Passo 2: Pré-processamento (`2_pre_processamento.py`)
+```
+
+* **Saída:** Arquivo `data/pontos/dados_libras.csv`.
+* **Atenção:** cada execução sobrescreve esse arquivo. Faça uma cópia antes de coletar.
+
+### Passo 2: Pré-processamento (`src/preprocessar.py`)
 
 Executa a limpeza dos dados e a normalização invariante centrada no pulso.
 
 ```powershell
-python 2_pre_processamento.py
+python src/preprocessar.py
 
 ```
 
-* **Saída:** Pasta `data_ready/` com dados prontos para o treino.
+* **Saída:** Pasta `data_ready/` com dados prontos para o treino e `models/classes.npy`.
 
-### Passo 3: Treinamento (`3_treinamento.py`)
+### Passo 3: Treinamento (`src/treinar.py`)
 
 Treina a rede neural MLP. Utiliza *callbacks* como `EarlyStopping` e `ReduceLROnPlateau` para otimização.
 
 ```powershell
-python 3_treinamento.py
+python src/treinar.py
 
 ```
 
-* **Saída:** Modelo treinado (`modelo_libras.h5`) e gráficos de performance.
+* **Saída:** Modelo treinado (`models/modelo_libras_pontos_<data>.h5`) e gráficos de performance.
 
-### Passo 4: Aplicação Final (`app_libras.py`)
+### Passo 4: Aplicação Final (`src/app.py`)
 
-Executa a interface de tradução em tempo real via browser.
+Executa a interface de tradução em tempo real via browser. Antes de executar, ajuste em `src/app.py` o nome do arquivo `.h5` para o modelo gerado no Passo 3.
 
 ```powershell
-streamlit run app_libras.py
+streamlit run src/app.py
 
 ```
 
