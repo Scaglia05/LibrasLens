@@ -25,6 +25,7 @@ import numpy as np
 import modelos
 import vocabulario
 from pontos import extrair_mao, normalizar
+from texto import Montador
 
 # Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
 RAIZ = Path(__file__).resolve().parent.parent
@@ -77,8 +78,9 @@ if pasta_modelo is None:
     st.stop()
 st.caption(f"Modelo em uso: {pasta_modelo.name}")
 
-if 'frase' not in st.session_state:
-    st.session_state.frase = ""
+if 'montador' not in st.session_state:
+    st.session_state.montador = Montador(vocabulario.carregar())
+montador = st.session_state.montador
 
 col_cam, col_info = st.columns([2, 1])
 run = col_cam.toggle('LIGAR SISTEMA', value=False)
@@ -90,7 +92,7 @@ with col_info:
     area_frase = st.empty()
     st.markdown("---")
     if st.button("Limpar Tudo"):
-        st.session_state.frase = ""
+        del st.session_state.montador
         st.rerun()
 
 # --- 3. ENGINE ---
@@ -107,8 +109,6 @@ if run:
         cap.release()
         st.error("Câmera indisponível. Feche outros programas que a usem e religue o sistema.")
         st.stop()
-    ultima_letra = ""
-    timer_confirmacao = 0
     tempo_ultima_mao = time.time()
     ja_leu = True 
 
@@ -139,34 +139,25 @@ if run:
                 confianca = preds[0][idx]
                 letra = classes[idx]
 
-                if confianca > 0.98: # Exigimos confiança alta pela precisão do modelo
-                    cv2.putText(frame, f"LETRA: {letra} ({confianca:.2%})", (50, h-50), 
+                # Exigimos confiança alta pela precisão do modelo
+                sinal = letra if confianca > 0.98 else None
+                if sinal:
+                    cv2.putText(frame, f"SINAL: {sinal} ({confianca:.2%})", (50, h-50),
                                 cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 3)
-
-                    if letra == ultima_letra:
-                        timer_confirmacao += 1
-                        if timer_confirmacao >= 15:
-                            if letra == "ESPACO": st.session_state.frase += " "
-                            elif letra == "APAGAR": st.session_state.frase = st.session_state.frase[:-1]
-                            else: st.session_state.frase += letra
-
-                            timer_confirmacao = 0 
-                            ultima_letra = "" # Reset para a próxima letra
-                    else:
-                        ultima_letra = letra
-                        timer_confirmacao = 0
+                montador.observar(sinal)
             else:
+                montador.observar(None)
                 tempo_ocioso = time.time() - tempo_ultima_mao
-                if tempo_ocioso > 7 and not ja_leu and st.session_state.frase:
-                    html_audio = falar_frase(st.session_state.frase)
+                if tempo_ocioso > 7 and not ja_leu and montador.texto:
+                    html_audio = falar_frase(montador.texto)
                     placeholder_audio.markdown(html_audio, unsafe_allow_html=True)
                     ja_leu = True
 
-                if not ja_leu and st.session_state.frase:
+                if not ja_leu and montador.texto:
                     cv2.putText(frame, f"Lendo em: {int(7 - tempo_ocioso)}s", (50, 50), 
                                 cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
 
-            area_frase.info(f"### {st.session_state.frase}")
+            area_frase.info(f"### {montador.texto}")
             FRAME_WINDOW.image(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
     finally:
         cap.release()
