@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import LabelEncoder
+from pontos import NOMES_COLUNAS, normalizar
 
 # --- CONFIGURAÇÕES ---
 # Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
@@ -24,7 +25,8 @@ def preparar_dados_pontos():
     
     # 2. SEPARAR CARACTERÍSTICAS (X) E LABELS (y)
     # X são as 63 coordenadas (p0_x até p20_z), y é a coluna 'label'
-    X = df.drop('label', axis=1).values
+    # Seleção por nome: colunas extras nunca entram como característica
+    X = df[NOMES_COLUNAS].values
     y = df['label'].values
 
     # 3. CODIFICAR LABELS (A, B, C... para 0, 1, 2...)
@@ -38,17 +40,8 @@ def preparar_dados_pontos():
     print(f"✅ Classes mapeadas: {le.classes_}")
 
     # 4. NORMALIZAÇÃO (Ponto fundamental para o Artigo)
-    # O MediaPipe já entrega entre 0 e 1, mas centralizar os pontos melhora a precisão
-    # Subtraímos o ponto do pulso (p0) de todos os outros para tornar o sinal
-    # independente da posição da mão na tela.
-    X_normalized = []
-    for row in X:
-        row_reshaped = row.reshape(21, 3) # Transforma em 21 pontos (x,y,z)
-        pulso = row_reshaped[0] # Ponto 0 é o pulso
-        row_centralized = row_reshaped - pulso # Todos os pontos em relação ao pulso
-        X_normalized.append(row_centralized.flatten())
-    
-    X_normalized = np.array(X_normalized)
+    # Mesma função usada pelo app, para treino e uso ao vivo não divergirem
+    X_normalized = normalizar(X)
 
     # 5. DIVISÃO TREINO E TESTE (Regra de Ouro da IA)
     X_train, X_test, y_train, y_test = train_test_split(

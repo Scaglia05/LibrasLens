@@ -9,6 +9,7 @@ import streamlit as st
 import cv2
 import numpy as np
 from tensorflow import keras
+from pontos import extrair_mao, normalizar
 
 # 1. BLINDAGEM DE AMBIENTE
 os.environ['TF_ENABLE_ONEDNN_OPTS'] = '0'
@@ -103,16 +104,8 @@ if run:
             hand_lms = results.multi_hand_landmarks[0]
             mp_drawing.draw_landmarks(frame, hand_lms, mp_hands.HAND_CONNECTIONS)
             
-            # --- LÓGICA DE EXTRAÇÃO E PREDIÇÃO (IGUAL AO TREINO) ---
-            lista_pontos = []
-            for lm in hand_lms.landmark:
-                lista_pontos.extend([lm.x, lm.y, lm.z])
-            
-            # Centralização no pulso (Ponto 0)
-            pontos_array = np.array(lista_pontos).reshape(21, 3)
-            pulso = pontos_array[0]
-            pontos_centralizados = pontos_array - pulso
-            input_ia = pontos_centralizados.flatten().reshape(1, 63)
+            # Mesma extração e normalização do treino
+            input_ia = normalizar(extrair_mao(hand_lms))
 
             preds = modelo.predict(input_ia, verbose=0)
             idx = np.argmax(preds)
