@@ -42,3 +42,6 @@ temp.mp3
 # Gerados pelo pré-processamento e pela síntese de voz
 data_ready/
 frase.mp3
+
+# Sessoes de coleta: dado de pessoas, fica so na maquina
+data/pontos/sessoes/
