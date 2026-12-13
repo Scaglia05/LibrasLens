@@ -6,6 +6,7 @@ exatamente a mesma transformação que viu no treino.
 import numpy as np
 
 N_PONTOS = 21
+BASE_DEDO_MEDIO = 9
 N_VALORES = N_PONTOS * 3
 NOMES_COLUNAS = [f"p{i}_{e}" for i in range(N_PONTOS) for e in ("x", "y", "z")]
 
@@ -19,9 +20,15 @@ def extrair_mao(mao):
 
 
 def normalizar(pontos):
-    """Recebe (N, 63) e devolve (N, 63) com o pulso (ponto 0) na origem.
+    """Recebe (N, 63) e devolve (N, 63) centrado no pulso e em escala comum.
 
-    Sem isso o modelo aprenderia a posição da mão na tela.
+    Sem centrar, o modelo aprenderia a posição da mão na tela; sem a escala,
+    aprenderia a distância até a câmera. A unidade é o trecho pulso (0) até a
+    base do dedo médio (9), que quase não muda quando os dedos se dobram.
     """
     maos = np.asarray(pontos, dtype=np.float64).reshape(-1, N_PONTOS, 3)
-    return (maos - maos[:, :1, :]).reshape(-1, N_VALORES)
+    centradas = maos - maos[:, :1, :]
+    escala = np.linalg.norm(centradas[:, BASE_DEDO_MEDIO, :], axis=1)
+    # Pontos degenerados (0 e 9 juntos) ficam sem escala, em vez de virar NaN
+    escala[escala < 1e-9] = 1.0
+    return (centradas / escala[:, None, None]).reshape(-1, N_VALORES)

@@ -19,13 +19,27 @@ class TestPontos(unittest.TestCase):
         self.assertEqual(len(valores), 63)
         self.assertEqual(valores[:6], [0, 0.1, 0.2, 1, 1.1, 1.2])
 
-    def test_igual_a_formula_anterior_no_legado(self):
+    def test_posicao_e_tamanho_nao_mudam_a_saida(self):
+        mao = np.random.default_rng(0).random((21, 3))
+        outra = mao * 2 + np.array([0.3, -0.2, 0.1])
+        np.testing.assert_allclose(
+            pontos.normalizar(outra.reshape(1, 63)), pontos.normalizar(mao.reshape(1, 63)), atol=1e-6
+        )
+
+    def test_distancia_zero_nao_gera_nan(self):
+        mao = np.random.default_rng(1).random((21, 3))
+        mao[9] = mao[0]
+        saida = pontos.normalizar(mao.reshape(1, 63))
+        self.assertTrue(np.isfinite(saida).all())
+
+    def test_formula_no_legado(self):
         # Somente leitura: o CSV legado nunca é regravado
         df = pd.read_csv(RAIZ / "data" / "pontos" / "dados_libras.csv")
         X = df[pontos.NOMES_COLUNAS].to_numpy()
         self.assertEqual(X.shape, (14000, 63))
-        esperado = np.array([(l.reshape(21, 3) - l.reshape(21, 3)[0]).flatten() for l in X])
-        np.testing.assert_array_equal(pontos.normalizar(X), esperado)
+        maos = X.reshape(-1, 21, 3)
+        esperado = np.array([((m - m[0]) / np.linalg.norm(m[9] - m[0])).flatten() for m in maos])
+        np.testing.assert_allclose(pontos.normalizar(X), esperado, rtol=0, atol=1e-12)
 
 
 if __name__ == "__main__":
