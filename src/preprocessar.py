@@ -130,10 +130,12 @@ def dividir(blocos):
 
 def preparar_dados_pontos(legado=ARQUIVO_LEGADO, pasta_sessoes=DIR_SESSOES, destino=DIR_PRONTOS):
     print("🔍 Iniciando pré-processamento de Landmarks...")
+    destino = Path(destino)
+    # Se este preparo falhar, o treino não pode reaproveitar o anterior sem avisar
+    (destino / "classes.json").unlink(missing_ok=True)
     # Nada é gravado antes de tudo ser validado
     dados, classes, descartados = dividir(carregar_blocos(legado, pasta_sessoes))
 
-    destino = Path(destino)
     destino.mkdir(parents=True, exist_ok=True)
     for nome, valores in dados.items():
         np.save(destino / f"{nome}.npy", valores)
