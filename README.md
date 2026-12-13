@@ -1,152 +1,137 @@
-# 🤟 LibrasLens: Reconhecimento de LIBRAS em Tempo Real (MLP)
+# LibrasLens: reconhecimento de sinais estáticos de Libras
 
-O **LibrasLens** é uma solução de acessibilidade de alto desempenho desenvolvida para traduzir o alfabeto da Língua Brasileira de Sinais (LIBRAS) em tempo real. Utilizando Visão Computacional de ponta e Redes Neurais Artificiais, o sistema converte gestos capturados por webcam em texto e síntese de voz.
+O LibrasLens captura a mão pela webcam, reconhece sinais estáticos da Língua Brasileira de Sinais (Libras) e monta um texto, que pode ser convertido em voz. O reconhecimento usa uma rede Multilayer Perceptron (MLP) sobre os pontos da mão detectados pelo MediaPipe Hands, um quadro por vez.
 
-Diferente de abordagens tradicionais baseadas em sequências temporais (LSTM), este projeto utiliza uma arquitetura **Multilayer Perceptron (MLP)** focada na integridade geométrica instantânea, atingindo uma acurácia de **99,9%** com baixíssima latência.
+## Equipe e orientação
 
----
-
-## 👥 Equipe e Orientação
-
-* **Integrantes:** Guilherme Augusto Scaglia.
-* **Instituição:** Engenharia da Computação — Fundação Hermínio Ometto (FHO).
+* **Integrante:** Guilherme Augusto Scaglia.
+* **Instituição:** Engenharia da Computação, Fundação Hermínio Ometto (FHO).
 * **Orientador:** Prof. Renato Cagnin.
 
----
+## Funcionamento
 
-## 🚀 Como o Projeto Funciona (Pipeline)
+1. **Extração:** o MediaPipe Hands localiza 21 pontos de uma mão, o que gera 63 valores (x, y, z).
+2. **Normalização:** os pontos são centrados no pulso e divididos pela distância entre o pulso e a base do dedo médio. Isso reduz o efeito da posição na tela e da distância até a câmera.
+3. **Classificação:** uma MLP com camadas de 128, 64 e 32 neurônios, com `BatchNormalization` e `Dropout`, atribui o sinal.
+4. **Texto e voz:** o sinal é confirmado quando se repete com confiança acima de 98%. Após 7 segundos sem mão na imagem, o texto é lido pelo `gTTS`.
 
-O LibrasLens opera através de um pipeline modular de quatro estágios:
+## Vocabulário
 
-1.  **Extração de Landmarks:** Utiliza o framework *MediaPipe Hands* para mapear 21 marcos (pontos) tridimensionais da mão, gerando um vetor de 63 características ($21 \text{ pontos} \times 3 \text{ coordenadas } [x, y, z]$).
-2.  **Normalização Cinemática:** Aplica uma translação de eixos para definir o pulso (ponto 0) como a origem $(0,0,0)$. Isto torna o sistema invariante à distância da câmara ou posição da mão no ecrã.
-3.  **Classificação Neural:** Uma rede MLP processa a geometria 3D. A arquitetura inclui camadas densas (128, 64, 32), *BatchNormalization* para estabilidade e *Dropout* para evitar overfitting.
-4.  **Acessibilidade (TTS):** A predição é exibida numa interface web e convertida em áudio via `gTTS` (Google Text-to-Speech).
+A lista de sinais aceitos está em `src/vocabulario.json`.
 
----
+| Rótulo | Efeito no texto | Situação |
+| --- | --- | --- |
+| `A` a `Z` | acrescenta a letra | presente na base inicial |
+| `ESPACO` | acrescenta um espaço | presente na base inicial |
+| `APAGAR` | remove o último item (letra, espaço ou frase inteira) | presente na base inicial |
+| `EU_TE_AMO` | acrescenta "Eu te amo" | exige coleta e novo treino |
+| `OLA`, `TUDO_BEM` | nenhum | marcados como sinais com movimento; não são gravados nem reconhecidos |
 
-## 📄 Documentação Científica
+Uma letra mantida diante da câmera se repete. Uma frase entra uma única vez e só se repete depois que a pose é desfeita.
 
-O desenvolvimento deste projeto foi rigorosamente documentado num artigo científico seguindo os padrões da IEEE, detalhando a fundamentação teórica, a arquitetura da rede neural MLP e a análise estatística dos resultados.
+A classificação de cada sinal como estático ou com movimento é uma suposição do projeto e não foi validada por intérprete nem por referência de Libras.
 
-| Arquivo | Formato | Link de Acesso |
-| :--- | :---: | :--- |
-| **Artigo Científico - LibrasLens** | `PDF` | [📥 Clique aqui para baixar/visualizar](./docs/artigo/Reconhecimento_de_LIBRAS_em_Tempo_Real_via_MLP.pdf) |
+## Instalação
 
----
+Requisitos: Windows (o coletor usa o módulo `winsound`), Python 3.11 e webcam.
 
-## 📦 Download do Projeto Completo
-
-Para facilitar os testes, avaliação e a replicação dos resultados, disponibilizamos o repositório completo em formato compactado (`.zip`). O arquivo contém todos os códigos-fonte, o banco de dados autoral extraído (`dataset.csv`), os modelos neurais pré-treinados (`.h5`) e a estrutura de pastas configurada.
-
-🔗 **[Clique aqui para baixar o projeto completo (Google Drive)](https://drive.google.com/file/d/1BEnWo_EjBWr_MwHuhXDqhUMb7cmvtFQx/view?usp=sharing)**
-
----
-
-## 🛠️ Configuração e Instalação
-
-### 1. Pré-requisitos
-* **Python 3.11** (Versão recomendada para garantir compatibilidade com MediaPipe e TensorFlow).
-* **Webcam** funcional.
-
-### 2. Instalação do Ambiente
-É altamente recomendável utilizar um ambiente virtual (`venv`):
+Na raiz do projeto, em PowerShell:
 
 ```powershell
-# Criar o ambiente virtual
-python -m venv venv
-
-# Ativar o ambiente (Windows)
-.\venv\Scripts\activate
-
-# Instalar as dependências
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-
 ```
 
----
+Os comandos seguintes supõem o ambiente `.venv` ativado. Se o PowerShell bloquear a ativação, use `.\.venv\Scripts\python.exe` no lugar de `python` e `.\.venv\Scripts\python.exe -m streamlit` no lugar de `streamlit`.
 
-## 🗂️ Estrutura do Projeto
+## Execução
 
-```
-src/               app.py, coletar.py, preprocessar.py, treinar.py
-data/pontos/       dados_libras.csv (base usada no treino)
-data/imagens/      imagens (não usadas pelos scripts)
-data/letras/       CSVs por letra (não usados pelos scripts)
-data/legado/       banco_dados_libras.csv (não usado pelos scripts)
-docs/artigo/       artigo do projeto
-docs/referencias/  trabalhos de terceiros e enunciado
-models/            modelo e classes.npy (gerados, fora do git)
-```
+O repositório já contém a base inicial (`data/pontos/dados_libras.csv`), mas não contém modelo treinado. Para usar o aplicativo, execute os passos 2, 3 e 4; o passo 1 é necessário apenas para acrescentar dados.
 
----
-
-## 📂 Guia de Execução
-
-Siga a sequência lógica do projeto para replicar os resultados:
-
-### Passo 1: Coleta de Dados (`src/coletar.py`)
-
-Abre a webcam para capturar as coordenadas dos sinais e gerar o dataset autoral.
+### 1. Coleta (opcional)
 
 ```powershell
-python src/coletar.py
-
+python src/coletar.py --sinalizador P01 --rotulos A,B --amostras 500
 ```
 
-* **Saída:** Arquivo `data/pontos/dados_libras.csv`.
-* **Atenção:** cada execução sobrescreve esse arquivo. Faça uma cópia antes de coletar.
+| Argumento | Descrição |
+| --- | --- |
+| `--sinalizador` | obrigatório; código de quem sinaliza, de `P01` a `P99` (não use nomes) |
+| `--rotulos` | lista separada por vírgula; sem ele, todos os sinais estáticos |
+| `--amostras` | amostras por rótulo; padrão 500 |
 
-### Passo 2: Pré-processamento (`src/preprocessar.py`)
+Teclas, com a janela do coletor em foco: `C` grava, `P` passa ao próximo rótulo e `ESC` encerra. Fechar a janela também encerra.
 
-Executa a limpeza dos dados e a normalização invariante centrada no pulso.
+Cada execução cria um arquivo novo em `data/pontos/sessoes/`, gravado linha a linha. Nenhum arquivo anterior é sobrescrito. Essa pasta não é versionada, por conter dados de pessoas; faça cópia de segurança. A coleta com outras pessoas depende de consentimento e, para fins de pesquisa, de avaliação ética.
+
+Grave ao menos 200 amostras seguidas de cada rótulo. Blocos menores vão somente para o treino, e o preparo é interrompido se algum rótulo ficar sem validação ou teste.
+
+### 2. Preparo
 
 ```powershell
 python src/preprocessar.py
-
 ```
 
-* **Saída:** Pasta `data_ready/` com dados prontos para o treino e `models/classes.npy`.
+Junta a base inicial às sessões e gera `data_ready/`. A divisão em treino, validação e teste (70/15/15) é feita por blocos de tempo, para cada arquivo e rótulo, com 15 quadros descartados antes da validação e antes do teste. Somente com a base inicial, o resultado é de 9.800 amostras de treino, 1.680 de validação, 1.680 de teste e 840 descartadas.
 
-### Passo 3: Treinamento (`src/treinar.py`)
-
-Treina a rede neural MLP. Utiliza *callbacks* como `EarlyStopping` e `ReduceLROnPlateau` para otimização.
+### 3. Treino
 
 ```powershell
 python src/treinar.py
-
 ```
 
-* **Saída:** Modelo treinado (`models/modelo_libras_pontos_<data>.h5`) e gráficos de performance.
+Cria `models/AAAAMMDD-HHMMSS/` com `modelo.h5`, `classes.json` e `metricas.json`. Ao final, são exibidos os gráficos de acurácia e perda; feche a janela para encerrar o programa.
 
-### Passo 4: Aplicação Final (`src/app.py`)
-
-Executa a interface de tradução em tempo real via browser. Antes de executar, ajuste em `src/app.py` o nome do arquivo `.h5` para o modelo gerado no Passo 3.
+### 4. Aplicativo
 
 ```powershell
 streamlit run src/app.py
-
 ```
 
+O aplicativo abre o modelo completo mais recente de `models/`, sem edição de código. Ative o seletor "LIGAR SISTEMA". A voz exige acesso à internet; sem ele, o texto continua na tela.
+
+### Testes
+
+```powershell
+python -m unittest discover -s tests
+```
+
+## Resultados e limitações
+
+Com a base inicial, o treino registrou acurácia de 100% na validação e no teste (1.680 amostras cada). **Esse número não mede generalização** e não indica como o sistema se comporta com outra pessoa ou em outra condição:
+
+* a base inicial é de um único autor, com 500 quadros por sinal, muito semelhantes entre si;
+* treino, validação e teste saem das mesmas gravações; a divisão por blocos reduz a repetição de quadros vizinhos, mas não muda a pessoa, a câmera nem o ambiente;
+* não há avaliação com um sinalizador deixado de fora do treino.
+
+Outras limitações:
+
+* apenas sinais estáticos e uma mão; movimento, expressão facial e posição em relação ao corpo não são considerados;
+* a base inicial não registra qual mão foi usada; o uso com a outra mão não foi avaliado;
+* a rede sempre escolhe uma das classes, mesmo para uma pose que não é sinal; o limiar de 98% reduz, mas não elimina, falsas detecções.
+
+Versões anteriores deste documento e o artigo abaixo descrevem uma etapa anterior do projeto, em que as linhas eram sorteadas entre treino e teste e o teste servia também de validação. As acurácias daquela etapa não devem ser usadas como medida de desempenho.
+
+## Estrutura
+
+```
+src/               aplicativo, coletor, preparo, treino e módulos comuns
+tests/             testes automatizados
+data/pontos/       base inicial e, localmente, as sessões gravadas
+data/imagens/      imagens (não usadas pelos programas)
+data/letras/       CSVs por letra (não usados pelos programas)
+data/legado/       base anterior (não usada pelos programas)
+docs/              artigo, referências e planos
+models/            modelos treinados (gerados, fora do git)
+data_ready/        dados preparados (gerados, fora do git)
+```
+
+## Documentos
+
+* [Artigo do projeto](./docs/artigo/Reconhecimento_de_LIBRAS_em_Tempo_Real_via_MLP.pdf) (etapa anterior; ver a ressalva acima).
+* [Pacote compactado no Google Drive](https://drive.google.com/file/d/1BEnWo_EjBWr_MwHuhXDqhUMb7cmvtFQx/view?usp=sharing) (etapa anterior; o conteúdo não foi conferido nesta revisão).
+
 ---
 
-## 📊 Resultados e Performance
-
-O modelo LibrasLens demonstrou resultados superiores quando comparado com arquiteturas da literatura recente:
-
-| Trabalho | Método | Dados | Acurácia |
-| --- | --- | --- | --- |
-| Alves et al. (2024) | CNN | Skeleton 2D | 92.1% |
-| Kamble (2025) | LSTM | Temporal | 86.7% |
-| **LibrasLens** | **MLP** | **Geometria 3D** | **99.9%** |
-
----
-
-## 📝 Notas de Implementação
-
-* **Estabilidade de Predição:** Implementámos um filtro de "Persistência de Confirmação". Uma letra só é adicionada à frase se a confiança do modelo for superior a 98% durante 15 frames consecutivos.
-* **Resiliência:** O uso do otimizador *Adam* aliado à normalização permite que o sistema funcione com diferentes biótipos de mãos e condições de iluminação.
-
----
-
-**Projeto de Inteligência Artificial II — FHO 2026**
+Projeto de Inteligência Artificial II, FHO, 2026.
