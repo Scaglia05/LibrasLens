@@ -1,33 +1,49 @@
-import numpy as np
+"""Treina o MLP e salva o modelo com suas classes e métricas em uma pasta própria.
+
+matplotlib e tensorflow são importados dentro da função: assim a falta dos
+dados é avisada (e testada) sem as dependências pesadas.
+"""
 import datetime
-import os
+import json
 from pathlib import Path
-import matplotlib.pyplot as plt
-from tensorflow.keras.models import Sequential
-from tensorflow.keras.layers import Dense, Dropout, BatchNormalization
-from tensorflow.keras.optimizers import Adam
-from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau
+
+import numpy as np
 
 # Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
 RAIZ = Path(__file__).resolve().parent.parent
 DIR_PRONTOS = RAIZ / "data_ready"
 DIR_MODELOS = RAIZ / "models"
 
-def treinar_modelo_mlp():
-    print(f"🚀 Iniciando Treinamento de Landmarks - {datetime.datetime.now()}")
+SEMENTE = 42
+
+
+def treinar_modelo_mlp(dir_prontos=DIR_PRONTOS, dir_modelos=DIR_MODELOS):
+    """Devolve a pasta do modelo salvo, ou None se não houver dados preparados."""
+    inicio = datetime.datetime.now()
+    print(f"🚀 Iniciando Treinamento de Landmarks - {inicio}")
 
     # 1. CARREGAR DADOS PRÉ-PROCESSADOS
+    dir_prontos = Path(dir_prontos)
     try:
-        X_train = np.load(DIR_PRONTOS / "X_train.npy")
-        X_test = np.load(DIR_PRONTOS / "X_test.npy")
-        y_train = np.load(DIR_PRONTOS / "y_train.npy")
-        y_test = np.load(DIR_PRONTOS / "y_test.npy")
-        classes = np.load(DIR_MODELOS / "classes.npy", allow_pickle=True)
+        X_train, y_train, X_val, y_val, X_test, y_test = (
+            np.load(dir_prontos / f"{eixo}_{conjunto}.npy")
+            for conjunto in ("train", "val", "test")
+            for eixo in ("X", "y")
+        )
+        classes = json.loads((dir_prontos / "classes.json").read_text(encoding="utf-8"))
     except FileNotFoundError:
         print("❌ Erro: Arquivos em 'data_ready/' não encontrados. Rode o pré-processamento primeiro.")
-        return
+        return None
 
-    num_classes = len(classes)
+    import matplotlib.pyplot as plt
+    from tensorflow import keras
+    from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau
+    from tensorflow.keras.layers import BatchNormalization, Dense, Dropout
+    from tensorflow.keras.models import Sequential
+    from tensorflow.keras.optimizers import Adam
+
+    # Antes de criar as camadas: fixa pesos iniciais, dropout e ordem das amostras
+    keras.utils.set_random_seed(SEMENTE)
 
     # 2. ARQUITETURA MLP (Multi-Layer Perceptron)
     # Ideal para processar coordenadas geométricas
@@ -42,9 +58,9 @@ def treinar_modelo_mlp():
         Dropout(0.2),
 
         Dense(32, activation='relu'),
-        
-        # Camada de saída: Uma probabilidade para cada letra
-        Dense(num_classes, activation='softmax')
+
+        # Camada de saída: Uma probabilidade para cada classe
+        Dense(len(classes), activation='softmax')
     ])
 
     # 3. COMPILAÇÃO
@@ -57,32 +73,50 @@ def treinar_modelo_mlp():
     # 4. CALLBACKS ACADÊMICOS
     # Early stop para evitar overfitting
     early_stop = EarlyStopping(monitor='val_loss', patience=15, restore_best_weights=True)
-    
+
     # Reduz o aprendizado se o modelo estagnar (Técnica avançada de IA II)
     reduce_lr = ReduceLROnPlateau(monitor='val_loss', factor=0.2, patience=5, min_lr=0.00001)
 
     # 5. EXECUÇÃO
+    # O teste fica fora: quem decide quando parar é a validação
     print("[INFO] Treinando a rede de geometria...")
     history = model.fit(
         X_train, y_train,
-        validation_data=(X_test, y_test),
+        validation_data=(X_val, y_val),
         epochs=100, # Pontos permitem mais épocas pois são leves
         batch_size=32,
         callbacks=[early_stop, reduce_lr],
         verbose=1
     )
 
+    # Medidas com os pesos que serão salvos (os da melhor época)
+    perda_val, acuracia_val = model.evaluate(X_val, y_val, verbose=0)
+    perda_teste, acuracia_teste = model.evaluate(X_test, y_test, verbose=0)
+
     # 6. SALVAMENTO
-    os.makedirs(DIR_MODELOS, exist_ok=True)
-    data_str = datetime.datetime.now().strftime("%d_%m_%Y_%H_%M")
-    model_name = str(DIR_MODELOS / f"modelo_libras_pontos_{data_str}.h5")
-    model.save(model_name)
-    
-    print(f"✅ Modelo de Landmarks salvo: {model_name}")
+    # Modelo e classes na mesma pasta, para o app nunca combinar um par errado.
+    # mkdir sem exist_ok: um treino nunca sobrescreve outro
+    pasta = Path(dir_modelos) / f"{datetime.datetime.now():%Y%m%d-%H%M%S}"
+    pasta.mkdir(parents=True)
+    model.save(str(pasta / "modelo.h5"))
+    (pasta / "classes.json").write_text(json.dumps(classes), encoding="utf-8")
+    metricas = {
+        "semente": SEMENTE,
+        "amostras": {"treino": len(y_train), "validacao": len(y_val), "teste": len(y_test)},
+        "epocas": len(history.history["loss"]),
+        "validacao": {"perda": float(perda_val), "acuracia": float(acuracia_val)},
+        "teste": {"perda": float(perda_teste), "acuracia": float(acuracia_teste)},
+    }
+    (pasta / "metricas.json").write_text(json.dumps(metricas, indent=2), encoding="utf-8")
+
+    print(f"✅ Modelo de Landmarks salvo em: {pasta}")
+    print(f"📊 Validação: acurácia {acuracia_val:.4f} | perda {perda_val:.4f}")
+    print(f"📊 Teste: acurácia {acuracia_teste:.4f} | perda {perda_teste:.4f}")
+    print("⚠️ O teste vem das mesmas sessões do treino: não mede outra pessoa.")
 
     # 7. GRÁFICOS DE PERFORMANCE (Essencial para o Artigo)
     plt.figure(figsize=(12, 4))
-    
+
     plt.subplot(1, 2, 1)
     plt.plot(history.history['accuracy'], label='Treino')
     plt.plot(history.history['val_accuracy'], label='Validação')
@@ -96,6 +130,7 @@ def treinar_modelo_mlp():
     plt.legend()
 
     plt.show()
+    return pasta
 
 if __name__ == "__main__":
     treinar_modelo_mlp()

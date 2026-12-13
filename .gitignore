@@ -39,7 +39,8 @@ temp.mp3
 *.pth
 *.h5
 
-# Gerados pelo pré-processamento e pela síntese de voz
+# Gerados pelo pré-processamento, pelo treino e pela síntese de voz
+models/
 data_ready/
 frase.mp3
 
