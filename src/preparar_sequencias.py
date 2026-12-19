@@ -75,7 +75,7 @@ def validar_pontos(pontos):
     return indices
 
 
-def _recortar_um(pontos, t_ms, inicio, fim):
+def recortar_trecho(pontos, t_ms, inicio, fim):
     """Fatia [inicio, fim] sem as pontas sem mão e com buracos internos interpolados no tempo.
 
     O segmentador só deixa passar buracos de até BURACO_MAX_MS dentro de um segmento, então
@@ -119,7 +119,7 @@ def recortar(itens):
             if not seg.completo:
                 descartes.append((str(caminho), "traço incompleto: a mão saiu ou a gravação terminou em movimento"))
                 continue
-            recorte = _recortar_um(pontos, t_ms, seg.inicio, seg.fim)
+            recorte = recortar_trecho(pontos, t_ms, seg.inicio, seg.fim)
             if recorte is None:
                 descartes.append((str(caminho), f"recorte curto demais (menos de {MIN_QUADROS_RECORTE} quadros com mão)"))
                 continue

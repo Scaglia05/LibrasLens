@@ -79,6 +79,20 @@ class Montador:
             self._fora = 0
         return rotulo
 
+    def inserir(self, rotulo):
+        """Entrega uma letra já confirmada fora do `observar`: a dinâmica (J, Z).
+
+        O segmento inteiro do traço já é a confirmação; as QUADROS_CONFIRMACAO repetições
+        valem para uma pose mantida, não para um gesto que dura só uma vez. Zera a contagem
+        da letra estática em andamento: a pose do fim do traço não deve somar com a de antes.
+        """
+        if rotulo not in self.vocabulario:
+            raise ValueError(f"Rótulo fora do vocabulário: {rotulo!r}.")
+        self._ultimo = None
+        self._contagem = 0
+        self.adicionar(rotulo)
+        return rotulo
+
     def adicionar(self, rotulo):
         if rotulo == "APAGAR":
             del self.itens[-1:]
