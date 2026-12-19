@@ -46,3 +46,7 @@ frase.mp3
 
 # Sessoes de coleta: dado de pessoas, fica so na maquina
 data/pontos/sessoes/
+
+# Sequencias de letras com movimento (J e Z): dado de pessoas e modelos dinamicos, so na maquina
+data/sequencias/
+models_seq/
