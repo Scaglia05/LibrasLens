@@ -18,6 +18,7 @@ def ler_argumentos(argv=None):
     parser = argparse.ArgumentParser(description="Coleta pontos da mão para o treino.")
     parser.add_argument("--sinalizador", required=True, help="código de quem sinaliza: P01 a P99")
     parser.add_argument("--rotulos", help="lista separada por vírgula (padrão: todos os estáticos)")
+    parser.add_argument("--tipos", help="filtra por tipo, separado por vírgula: letra, comando, frase (ex.: só o alfabeto)")
     parser.add_argument("--amostras", type=int, default=AMOSTRAS_POR_ROTULO, help="amostras por rótulo")
     args = parser.parse_args(argv)
 
@@ -28,9 +29,23 @@ def ler_argumentos(argv=None):
     if args.amostras <= 0:
         parser.error("--amostras deve ser maior que zero.")
 
-    vocab = vocabulario.carregar()
+    tipos = None
+    if args.tipos is not None:
+        tipos = [t.strip() for t in args.tipos.split(",") if t.strip()]
+        invalidos = [t for t in tipos if t not in vocabulario.TIPOS]
+        if not tipos or invalidos:
+            parser.error(f"--tipos aceita apenas {', '.join(vocabulario.TIPOS)}.")
+
+    try:
+        vocab = vocabulario.carregar()
+    except ValueError as erro:
+        parser.error(str(erro))
     if args.rotulos is None:
         args.rotulos = vocabulario.estaticos(vocab)
+        if tipos is not None:
+            args.rotulos = [r for r in args.rotulos if vocab[r]["tipo"] in tipos]
+            if not args.rotulos:
+                parser.error("Nenhum sinal estático dos tipos pedidos.")
     else:
         args.rotulos = [r.strip() for r in args.rotulos.split(",") if r.strip()]
         if not args.rotulos:
@@ -40,6 +55,9 @@ def ler_argumentos(argv=None):
                 parser.error(f"Rótulo desconhecido: {rotulo}")
             if vocab[rotulo]["modo"] != "estatico":
                 parser.error(f"{rotulo} tem movimento: um quadro não basta, não é gravado.")
+            # Com --rotulos explícito, --tipos também vale: evita gravar o que o usuário excluiu
+            if tipos is not None and vocab[rotulo]["tipo"] not in tipos:
+                parser.error(f"{rotulo} é do tipo {vocab[rotulo]['tipo']}, fora de --tipos.")
     return args
 
 
