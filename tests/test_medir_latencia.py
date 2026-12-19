@@ -3,6 +3,7 @@ import io
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -109,6 +110,17 @@ class TestMedidas(unittest.TestCase):
         self.assertEqual(len(tempos), 5)
         self.assertTrue((tempos > 0).all())
         self.assertIn("aleatóri", observacao)
+
+    def test_estatico_mede_a_chamada_direta_e_nao_o_predict(self):
+        import modelos
+
+        chamadas = []
+        original = modelos.prever_um_quadro
+        with mock.patch.object(modelos, "prever_um_quadro", lambda m, x: chamadas.append(1) or original(m, x)):
+            lat.medir_estatico(4)
+        self.assertEqual(len(chamadas), 4 + lat.AQUECIMENTO)
+        fonte = (RAIZ / "src" / "medir_latencia.py").read_text(encoding="utf-8")
+        self.assertNotIn(".predict(", fonte.split("def medir_estatico")[1].split("# ---")[0])
 
     def test_hands_sem_camera_usa_imagem_aleatoria(self):
         tempos, observacao = lat.medir_hands(5)

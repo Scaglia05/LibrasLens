@@ -7,6 +7,8 @@ import json
 import re
 from pathlib import Path
 
+import numpy as np
+
 DIR_MODELOS = Path(__file__).resolve().parent.parent / "models"
 ARQUIVOS = ("modelo.h5", "classes.json")
 
@@ -35,6 +37,19 @@ def ler_classes(pasta, vocabulario):
             "Treine de novo ou atualize src/vocabulario.json."
         )
     return classes
+
+
+def prever_um_quadro(modelo, x):
+    """Saída da rede para UM quadro (formato (1, n_classes)), como `np.ndarray`.
+
+    Chama o modelo direto, com `training=False`, em vez de `modelo.predict`: o `predict` monta um
+    laço de lotes a cada chamada, e para um quadro isso custava cerca de 55 ms contra cerca de 6 ms
+    da chamada direta (medidos aqui, sem câmera). `training=False` mantém BatchNormalization em modo
+    de inferência e Dropout desligado, como no `predict`, então a saída numérica é a mesma.
+    Só para um quadro por vez: para muitos quadros de uma vez o `predict` continua certo.
+    """
+    x = np.asarray(x, dtype=np.float32).reshape(1, -1)
+    return np.asarray(modelo(x, training=False))
 
 
 def classes_arquivadas(classes, vocabulario):

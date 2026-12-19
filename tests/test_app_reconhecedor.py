@@ -88,9 +88,12 @@ class RedeFalsa:
     def __init__(self, probabilidades):
         self.probabilidades, self.chamadas = np.array([probabilidades]), 0
 
-    def predict(self, x, verbose=0):
+    def __call__(self, x, training=False):
+        # O app chama o modelo direto (`predict` custa cerca de 9 vezes mais por quadro); sem `predict`
+        # aqui, uma chamada a ele quebraria o teste
         self.chamadas += 1
         assert x.shape == (1, 63)
+        assert training is False
         return self.probabilidades
 
 

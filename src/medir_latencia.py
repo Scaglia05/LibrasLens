@@ -109,7 +109,7 @@ def medir_hands(repeticoes, camera=None):
 
 # --- MLP estático ------------------------------------------------------------------
 def medir_estatico(repeticoes):
-    """(tempos_ms, observação) do `modelo.predict` de um quadro, como no app."""
+    """(tempos_ms, observação) da chamada direta do modelo para um quadro, como no app."""
     import modelos
     from pontos import N_VALORES, normalizar
 
@@ -131,7 +131,7 @@ def medir_estatico(repeticoes):
     rng = np.random.default_rng(0)
     # A normalização faz parte do custo por quadro no app
     brutos = iter(rng.random((repeticoes + AQUECIMENTO, N_VALORES)))
-    tempos = cronometrar(lambda: modelo.predict(normalizar(next(brutos)), verbose=0), repeticoes)
+    tempos = cronometrar(lambda: modelos.prever_um_quadro(modelo, normalizar(next(brutos))), repeticoes)
     return tempos, f"{origem}; landmarks aleatórios"
 
 

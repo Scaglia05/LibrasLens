@@ -206,7 +206,7 @@ if run:
                     # Mesma extração e normalização do treino
                     input_ia = normalizar(extrair_mao(hand_lms))
 
-                    preds = modelo.predict(input_ia, verbose=0)
+                    preds = modelos.prever_um_quadro(modelo, input_ia)
                     idx = np.argmax(preds)
                     confianca = preds[0][idx]
                     letra = classes[idx]
