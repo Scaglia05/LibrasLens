@@ -43,10 +43,14 @@ class Espiao(texto.Montador):
         super().__init__(vocab)
         self.sinais = []
         self.inseridos = []
+        self.estaticas = []  # (índice do quadro, rótulo) de cada letra estática confirmada
 
     def observar(self, rotulo):
         self.sinais.append(rotulo)
-        return super().observar(rotulo)
+        confirmado = super().observar(rotulo)
+        if confirmado is not None:
+            self.estaticas.append((len(self.sinais) - 1, confirmado))
+        return confirmado
 
     def inserir(self, rotulo):
         self.inseridos.append(rotulo)
@@ -141,7 +145,9 @@ class TestArbitragem(ComModelo):
         pts, t = depois(pts, t, 25)
         self.alimentar(r, pts, t)
         self.assertEqual(self.montador.texto, "J")
-        pts2, t2 = quadros_parados(20, t0=int(t[-1]) + 33)
+        # A mão "teleporta" para outro ponto (outra pose sintética): cerca de 5 quadros de candidato a
+        # movimento zeram a contagem, então 16 quadros de pose só completam com mais de 20 quadros
+        pts2, t2 = quadros_parados(26, t0=int(t[-1]) + 33)
         self.alimentar(r, pts2, t2, estatico=lambda: "APAGAR")
         self.assertEqual(self.montador.texto, "")
 
@@ -153,6 +159,78 @@ class TestArbitragem(ComModelo):
                     pts, t = self.gesto(sinal, semente, fps=fps)
                     self.alimentar(r, pts, t)
                     self.assertEqual(self.montador.texto, sinal, f"{sinal} a {fps:g} Hz, semente {semente}")
+
+
+class TestCandidatoDeMovimento(ComModelo):
+    """O início do traço ainda é PARADO (candidato a movimento): a pose desse quadro não é letra."""
+
+    def pose_e_traco(self, sinal, semente, n_pose, fps=30.0):
+        """`n_pose` quadros parados na mão do gesto, e logo o traço, sem a parada inicial do sintético.
+
+        Assim o número de quadros parados antes do movimento é exato (o sintético tem 12 a 18).
+        """
+        pts, t = self.gesto(sinal, semente, fps=fps)
+        desloc = np.linalg.norm((pts[:, 8, :2] - pts[0, 8, :2]) * [LARGURA, ALTURA], axis=1)
+        k0 = int(np.argmax(desloc > 3.0))  # primeiro quadro em que a mão sai do lugar
+        passo = 1000.0 / fps
+        t_pre = np.round(t[k0] - passo * np.arange(n_pose, 0, -1)).astype(np.int64) + 10000
+        pre = np.repeat(pts[k0 - 1:k0], n_pose, axis=0)
+        return np.concatenate([pre, pts[k0:]]), np.concatenate([t_pre, t[k0:] + 10000])
+
+    def test_nenhuma_letra_estatica_do_inicio_do_gesto_ao_fim_do_segmento(self):
+        # O estático responderia "I" a qualquer pose; poses de 8 a 16 quadros (16 confirmam) e os dois relógios
+        for fps in (30.0, 15.0):
+            for n_pose in (8, 10, 12, 14, 15, 16):
+                for sinal in ("J", "Z"):
+                    for semente in range(3):
+                        r = self.novo()
+                        pts, t = self.pose_e_traco(sinal, semente, n_pose, fps)
+                        inicio = fim = None
+                        for i, (p, ti) in enumerate(zip(pts, t)):
+                            res = r.processar(p, int(ti), LARGURA, ALTURA, lambda: "I")
+                            if inicio is None and (r.candidato or r.estado == segmentador.MOVENDO):
+                                inicio = i
+                            if res.classificacoes and fim is None:
+                                fim = i
+                        rotulo = f"{sinal} {fps:g} Hz, pose {n_pose}, semente {semente}"
+                        self.assertIsNotNone(inicio, rotulo)
+                        self.assertIsNotNone(fim, rotulo)
+                        dentro = [(i, c) for i, c in self.montador.estaticas if inicio <= i <= fim]
+                        self.assertEqual(dentro, [], f"letra estática no meio do traço: {rotulo}")
+                        self.assertEqual(self.montador.inseridos, [sinal], rotulo)
+
+    def test_candidato_conta_como_movendo_para_o_montador(self):
+        r = self.novo()
+        pts, t = self.pose_e_traco("J", 3, 10)
+        chamadas_no_candidato = []
+        for p, ti in zip(pts, t):
+            def estatico():
+                chamadas_no_candidato.append(r.candidato)
+                return "I"
+            res = r.processar(p, int(ti), LARGURA, ALTURA, estatico)
+            if r.candidato:
+                self.assertEqual(res.sinal, "NENHUM")
+        self.assertNotIn(True, chamadas_no_candidato)  # nem consultado enquanto há candidato
+
+    def test_tremor_curto_so_atrasa_a_letra_estatica_e_nao_a_perde(self):
+        # Mão parada em "A" com um tranco de 2 quadros no 9o: o candidato dura poucos quadros, zera a contagem
+        # e a letra sai logo depois de a mão assentar (cerca de meio segundo), nunca fica perdida
+        r = self.novo()
+        pts, t = quadros_parados(40)
+        pts = pts.copy()
+        pts[8:10, :, 0] += 14.0 / LARGURA
+        candidatos = []
+        for p, ti in zip(pts, t):
+            r.processar(p, int(ti), LARGURA, ALTURA, lambda: "A")
+            candidatos.append(r.candidato)
+        self.assertTrue(any(candidatos))
+        self.assertNotIn(segmentador.MOVENDO, [r.estado])
+        ultimo_candidato = max(i for i, c in enumerate(candidatos) if c)
+        self.assertEqual(self.montador.texto, "A")
+        quadro_a = self.montador.estaticas[0][0]
+        # QUADROS_CONFIRMACAO + 1 quadros de pose depois de o candidato sumir
+        self.assertLessEqual(quadro_a, ultimo_candidato + texto.QUADROS_CONFIRMACAO + 1)
+        self.assertGreater(quadro_a, ultimo_candidato)
 
 
 class TestRuido(ComModelo):

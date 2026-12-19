@@ -206,7 +206,8 @@ Todos os limiares acima (e os de qualidade da gravação) estão marcados `NAO_C
 #### Limites
 
 * Duas letras em sequência sem pausa de 300 ms entre elas viram um só segmento e uma é perdida.
-* Se a mão parada em `I` precede o traço de `J`, o `I` pode ser digitado antes; a medida está prevista no portão G3 e a correção, condicionada ao resultado, não foi implementada.
+* Se a mão parada em `I` precede o traço de `J`, o `I` pode ser digitado antes. O início do traço (o candidato a movimento, até 150 ms) já suprime o MLP estático e zera a contagem da pose, então a pose do começo do gesto não vira letra. Resta o caso em que a pose já completou os 16 quadros antes do gesto, ou os completa nos 1 a 2 quadros entre o primeiro deslocamento e a detecção do candidato (medido só com traços sintéticos); a medida com câmera está prevista no portão G3.
+* Um tranco curto da mão parada, que não chega a ser gesto, também zera a contagem: a letra estática sai com atraso de cerca de 16 quadros (0,5 s a 30 Hz), mas não se perde.
 * Terminar o traço numa pose estável por 16 quadros digita a letra estática correspondente depois do `J` ou do `Z`.
 * O resultado vale para quem gravou. Com um sinalizador, a validação não mede generalização, e os avisos do relatório e do treino dizem isso.
 * Dados sintéticos (`src/sinteticos.py`) provam a mecânica (formato, recorte, divisão, arbitragem, relógio) e não provam acerto com pessoas.

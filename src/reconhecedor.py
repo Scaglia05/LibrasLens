@@ -2,8 +2,9 @@
 
 Sem tecla de ativação: a velocidade da mão decide quem responde (arbitragem).
 - PARADO: o MLP estático responde, como antes de existirem letras com movimento.
-- MOVENDO: o estático é suprimido (nem é consultado) e o Montador recebe NENHUM, que
-  zera a contagem de uma pose em andamento. Uma pose do meio do traço do J não pode virar
+- MOVENDO, ou candidato a movimento (início do traço ainda não confirmado): o estático é
+  suprimido (nem é consultado) e o Montador recebe NENHUM, que zera a contagem de uma pose
+  em andamento. Uma pose do meio do traço do J não pode virar
   "I" nem somar com a pose de antes.
 - Ao fechar um segmento COMPLETO, o trecho é recortado do buffer, passa pelo MESMO
   caminho de preparo do treino (`preparar_sequencias`: recorte, posições reamostradas,
@@ -85,6 +86,11 @@ class Reconhecedor:
     def estado(self):
         return None if self._segmentador is None else self._segmentador.estado
 
+    @property
+    def candidato(self):
+        """True se o segmentador tem um início de movimento ainda não confirmado (False sem modelo dinâmico)."""
+        return self._segmentador is not None and self._segmentador.candidato
+
     def resumo(self):
         """(estado, último segmento) em texto, para a tela."""
         estado = self.estado or "SÓ ESTÁTICO (sem modelo dinâmico)"
@@ -137,8 +143,12 @@ class Reconhecedor:
         tem_mao = bool(np.isfinite(p[:, :2]).all())
         if not tem_mao:
             sinal = None  # falha de detecção ou mão fora: não zera nem soma
-        elif self.estado == segmentador.MOVENDO:
-            sinal = "NENHUM"  # estático suprimido; zera a contagem da pose anterior
+        elif self.estado == segmentador.MOVENDO or self.candidato:
+            # Estático suprimido; zera a contagem da pose anterior. O candidato (início do traço ainda
+            # não confirmado, até MOVENDO_MIN_MS) conta como movimento: o estado ainda é PARADO, mas a
+            # mão já saiu da pose. Custo: um tranco curto que não vira gesto também zera a contagem
+            # e atrasa a letra estática em cerca de 16 quadros (0,5 s a 30 Hz), sem perdê-la.
+            sinal = "NENHUM"
         else:
             sinal = estatico()
         confirmado = self.montador.observar(sinal)

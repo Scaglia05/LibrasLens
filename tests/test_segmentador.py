@@ -211,6 +211,54 @@ class TestDuracaoMaxima(unittest.TestCase):
         self.assertIn("NAO_CALIBRADO", trecho)
 
 
+class TestCandidato(unittest.TestCase):
+    """`candidato`: há um possível início de movimento em curso, ainda não confirmado."""
+
+    def test_candidato_liga_antes_de_movendo_e_apaga_ao_confirmar(self):
+        seg = segmentador.Segmentador()
+        px, t, primeiro, _ = mao_parada_movendo_parada(30)
+        self.assertFalse(seg.candidato)
+        marcas = []
+        for q, ti in zip(para_landmarks(px), t):
+            seg.atualizar(q, int(ti), 640, 480)
+            marcas.append((seg.estado, seg.candidato))
+        # Parado sem candidato no início
+        self.assertEqual(marcas[0], (segmentador.PARADO, False))
+        # Existe ao menos um quadro PARADO com candidato (o início do traço ainda não confirmado)
+        self.assertIn((segmentador.PARADO, True), marcas)
+        # Nunca candidato junto de MOVENDO: ao confirmar, o candidato vira início
+        self.assertNotIn((segmentador.MOVENDO, True), marcas)
+        # E o candidato vem antes do primeiro MOVENDO
+        self.assertLess(marcas.index((segmentador.PARADO, True)),
+                        [e for e, _ in marcas].index(segmentador.MOVENDO))
+        # Terminado o gesto, volta a falso
+        self.assertFalse(seg.candidato)
+
+    def test_empurrao_curto_acende_e_apaga_o_candidato_sem_virar_movimento(self):
+        seg = segmentador.Segmentador()
+        # Mão parada, um tranco de 2 quadros (14 px, acima do limiar de início) e volta ao lugar:
+        # dura menos que MOVENDO_MIN_MS, então nunca vira movimento
+        n = 90
+        t = relogio(n, 30)
+        x = np.zeros(n)
+        x[30:32] = 14.0
+        px = np.repeat(_FORMA[None], n, axis=0).astype(float)
+        px[:, :, 0] += x[:, None]
+        marcas = []
+        for q, ti in zip(para_landmarks(px), t):
+            seg.atualizar(q, int(ti), 640, 480)
+            marcas.append((seg.estado, seg.candidato))
+        self.assertIn((segmentador.PARADO, True), marcas)
+        self.assertNotIn(segmentador.MOVENDO, [e for e, _ in marcas])
+        self.assertFalse(marcas[-1][1])
+        # O candidato dura pouco: nunca mais que MOVENDO_MIN_MS (~5 quadros a 30 Hz) seguidos
+        seguidos = maximo = 0
+        for _, c in marcas:
+            seguidos = seguidos + 1 if c else 0
+            maximo = max(maximo, seguidos)
+        self.assertLessEqual(maximo, segmentador.MOVENDO_MIN_MS * 30 // 1000 + 1)
+
+
 class TestFluxo(unittest.TestCase):
     def test_ao_vivo_igual_ao_offline(self):
         px, t, _, _ = mao_parada_movendo_parada()

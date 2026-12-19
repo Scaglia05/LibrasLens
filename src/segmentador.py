@@ -83,6 +83,16 @@ class Segmentador:
         self._parada = None  # (índice, t) em que a velocidade caiu abaixo de LIMIAR_PARADO
         self._fim_anterior = -1  # o início do próximo gesto não pode recuar além do fim deste
 
+    @property
+    def candidato(self):
+        """True enquanto há um possível início de movimento ainda não confirmado.
+
+        Dura no máximo MOVENDO_MIN_MS (depois vira MOVENDO, ou some se a velocidade cai). Quem
+        arbitra entre pose estática e traço precisa dele: nesse intervalo o estado ainda é PARADO,
+        mas a mão já está se movendo e a pose do quadro não vale como letra.
+        """
+        return self._candidato is not None
+
     # --- medida -----------------------------------------------------------------
     def _velocidade(self, t, px):
         """Média dos K pontos mais rápidos, em escalas da mão por segundo (0 se pouco histórico)."""
