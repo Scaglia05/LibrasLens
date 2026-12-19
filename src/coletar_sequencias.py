@@ -58,7 +58,8 @@ def ler_argumentos(argv=None):
         args.rotulos = [i["rotulo"] for i in vocabulario.em_movimento(vocab)
                         if i["tipo"] == "letra" and not vocabulario.arquivado(i)]
     else:
-        args.rotulos = [r.strip() for r in args.rotulos.split(",") if r.strip()]
+        # dict.fromkeys tira repetidos mantendo a ordem: "J,J" gravaria o dobro do pedido
+        args.rotulos = list(dict.fromkeys(r.strip() for r in args.rotulos.split(",") if r.strip()))
     if not args.rotulos:
         parser.error("Nenhum rótulo para gravar.")
 
@@ -226,6 +227,11 @@ def coletar(args, raiz=sequencias.RAIZ_PADRAO, relogio=None):
                             caminho = sequencias.salvar(np.stack(pontos), tempos, meta, raiz)
                         except FileExistsError:
                             aviso = "Já existe um arquivo desta repetição; descarte e grave de novo"
+                        except OSError as erro:
+                            # Disco cheio, pasta bloqueada ou sem permissão: não derruba o coletor e
+                            # não perde a gravação, que segue em REVISAO para tentar [A] de novo
+                            aviso = f"Não foi possível salvar: {erro}. Tente [A] de novo"
+                            print(aviso)
                         else:
                             aceitas += 1
                             total += 1

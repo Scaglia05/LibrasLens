@@ -36,6 +36,11 @@ class TestArgumentos(unittest.TestCase):
         args = coletar_sequencias.ler_argumentos(BASE + ["--rotulos", "NENHUM", "--subtipo", "solto"])
         self.assertEqual((args.rotulos, args.subtipo), (["NENHUM"], "solto"))
 
+    def test_rotulos_duplicados_sao_removidos_mantendo_a_ordem(self):
+        # "J,J" gravaria 60 repetições de J e duplicaria o número de aceitas pedido
+        args = coletar_sequencias.ler_argumentos(BASE + ["--rotulos", "Z, J,Z,J ,"])
+        self.assertEqual(args.rotulos, ["Z", "J"])
+
     def test_invalidos(self):
         invalidos = [
             [],
@@ -177,6 +182,28 @@ class TestLaco(unittest.TestCase):
         self.assertEqual(self.rodar(mundo), 1)
         self.assertEqual(len(self.arquivos()), 1)
         mundo.cv2.VideoCapture.return_value.release.assert_called_once()
+
+    def test_falha_de_disco_ao_salvar_avisa_e_mantem_a_revisao(self):
+        # Disco cheio ou pasta bloqueada: a repetição não se perde (segue em REVISAO) e o
+        # coletor não cai; a segunda tentativa de [A] grava
+        mundo = Mundo({0: "c", 80: "a", 81: "a"})
+        real = sequencias.salvar
+        chamadas = []
+
+        def salvar(*args, **kw):
+            chamadas.append(1)
+            if len(chamadas) == 1:
+                raise PermissionError("pasta bloqueada")
+            return real(*args, **kw)
+
+        with mock.patch.object(sequencias, "salvar", side_effect=salvar):
+            total = self.rodar(mundo, BASE + ["--rotulos", "J", "--reps", "1"])
+        self.assertEqual((total, len(chamadas)), (1, 2))
+        self.assertEqual(len(self.arquivos()), 1)
+        textos = [str(c.args[1]) for c in mundo.cv2.putText.call_args_list]
+        # Aviso na tela logo depois da falha, ainda com as opções de revisão
+        self.assertTrue(any("Não foi possível salvar" in t for t in textos))
+        self.assertTrue(any("pasta bloqueada" in t for t in textos))
 
     def test_descartar_nao_grava_e_volta_a_pausa(self):
         teclas = {0: "c", 80: "d", 81: "c", 161: "a"}
