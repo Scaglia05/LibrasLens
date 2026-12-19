@@ -45,7 +45,9 @@ def arquivos_com_rotulo(rotulo, legado=LEGADO, pasta_sessoes=DIR_SESSOES):
 
 def remover(rotulo, personalizado=None, legado=LEGADO, pasta_sessoes=DIR_SESSOES):
     """Remove o sinal, mas só se nenhuma gravação o usa: o preparo falharia."""
-    # Antes de tudo, para dar a mensagem certa a quem tenta remover uma letra
+    # Antes de tudo, para dar a mensagem certa a quem tenta remover uma letra.
+    # carregar() recusa antes o arquivo corrompido (item solto, sem rótulo, rótulo da base)
+    vocabulario.carregar(personalizado=personalizado)
     if rotulo not in {i["rotulo"] for i in vocabulario.ler_personalizados(personalizado)}:
         raise ValueError(f"{rotulo} não é um sinal personalizado (o alfabeto e os comandos são fixos).")
     usados = arquivos_com_rotulo(rotulo, legado, pasta_sessoes)

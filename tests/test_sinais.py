@@ -150,6 +150,31 @@ class TestSinais(unittest.TestCase):
         self.assertEqual(self.rodar("listar"), 1)
         self.assertIn("pers.json", self.saidas[-1])
 
+    def corromper(self, itens):
+        import json
+        self.pers.write_text(json.dumps(itens), encoding="utf-8")
+
+    def test_comandos_de_alteracao_recusam_arquivo_corrompido_sem_traceback(self):
+        validos = {"rotulo": "OBRIGADO", "texto": "Obrigado", "tipo": "frase", "modo": "estatico"}
+        casos = {
+            "item que nao e objeto": ["texto solto", validos],
+            "sem rotulo": [{"texto": "x", "tipo": "frase", "modo": "estatico"}, validos],
+            "rotulo da base": [{"rotulo": "A", "texto": "x", "tipo": "frase", "modo": "estatico"}, validos],
+        }
+        comandos = (("remover", "OBRIGADO"), ("arquivar", "OBRIGADO"), ("restaurar", "OBRIGADO"),
+                    ("editar", "OBRIGADO", "--texto", "x"), ("remover", "A"), ("arquivar", "A"))
+        for nome, itens in casos.items():
+            for argv in comandos:
+                with self.subTest(caso=nome, comando=argv):
+                    self.corromper(itens)
+                    antes = self.pers.read_text(encoding="utf-8")
+                    self.saidas.clear()
+                    self.assertEqual(self.rodar(*argv), 1)
+                    self.assertTrue(self.saidas[-1].startswith("Erro:"))
+                    self.assertIn("pers.json", self.saidas[-1])
+                    # recusar nao pode alterar o arquivo
+                    self.assertEqual(self.pers.read_text(encoding="utf-8"), antes)
+
 
 def mao_base(semente):
     """Mão aleatória (63 valores) que serve de centro de uma classe sintética."""

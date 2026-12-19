@@ -124,6 +124,9 @@ def arquivado(item):
 def _alterar(rotulo, mudar, personalizado):
     """Aplica `mudar(item)` ao sinal do grupo; a base fica fora do alcance por construção."""
     destino = Path(PERSONALIZADO if personalizado is None else personalizado)
+    # Arquivo editado à mão e inválido (item solto, sem rótulo, rótulo da base) é erro
+    # de arquivo, e não um alvo a alterar: carregar() já reaproveita as recusas
+    carregar(personalizado=destino)
     itens = ler_personalizados(destino)
     alvo = next((i for i in itens if i.get("rotulo") == rotulo), None)
     if alvo is None:
@@ -153,6 +156,7 @@ def restaurar(rotulo, personalizado=None):
 def remover(rotulo, personalizado=None):
     """Tira um sinal do arquivo do grupo. A checagem de sessões é de quem chama."""
     destino = Path(PERSONALIZADO if personalizado is None else personalizado)
+    carregar(personalizado=destino)  # mesma validação de _alterar
     itens = ler_personalizados(destino)
     restantes = [i for i in itens if i.get("rotulo") != rotulo]
     if len(restantes) == len(itens):
