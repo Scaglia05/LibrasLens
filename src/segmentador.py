@@ -51,8 +51,15 @@ PARADO_MIN_MS = 300
 # NAO_CALIBRADO: 200 ms.
 BURACO_MAX_MS = 200
 
+# Duração máxima de um gesto. NAO_CALIBRADO: 4 s. Mão pequena ou longe (régua de poucos
+# pixels) faz o tremor parecer movimento em escalas da mão e o segmento nunca fecharia,
+# escondendo para sempre o que viesse depois (como a letra estática). Ao estourar, fecha
+# como incompleto e recomeça; J e Z levam bem menos que isso.
+DURACAO_MAX_MS = 4000
+
 _ESCALA_MIN = 1e-9
-# Quanto histórico de quadros guardar para converter tempo em índice ao corrigir o recorte
+# Quanto histórico de quadros guardar para converter tempo em índice ao corrigir o recorte.
+# É também a lacuna máxima sem quadros: acima disso o gesto em curso é fechado como incompleto
 _HISTORICO_MS = 3000
 
 # inicio e fim: índices dos quadros alimentados (inclusive, contando também os sem mão);
@@ -139,6 +146,12 @@ class Segmentador:
         if not (largura > 0 and altura > 0):
             raise ValueError("largura e altura devem ser positivas.")
         t = float(t_ms)
+        saida = []
+        # Lacuna maior que o histórico guardado: o fim do gesto precisa ser achado antes de o
+        # histórico esquecer os quadros anteriores, senão cairia no primeiro quadro depois dela
+        if self._t_anterior is not None and t - self._t_anterior > _HISTORICO_MS:
+            saida += self._perdeu_a_mao()
+            self._t_valido = None
         self._t_anterior = t
         self._indice += 1
         i = self._indice
@@ -146,7 +159,6 @@ class Segmentador:
         while self._historico[0][1] < t - _HISTORICO_MS:
             self._historico.popleft()
 
-        saida = []
         tem_mao = bool(np.isfinite(p[:, :2]).all())
         # Ausência longa (vista no quadro sem mão ou no primeiro com mão depois dela)
         if self._t_valido is not None and t - self._t_valido > BURACO_MAX_MS:
@@ -187,6 +199,9 @@ class Segmentador:
                     self._parada = (i, t)
                 if t - self._parada[1] >= PARADO_MIN_MS:
                     saida.append(self._fechar(completo=True))
+            # Teto de duração: tremor em mão pequena nunca "para" e o segmento ficaria aberto
+            if self.estado == MOVENDO and t - self._inicio[1] >= DURACAO_MAX_MS:
+                saida.append(self._fechar(completo=False))
         return saida
 
     def finalizar(self):

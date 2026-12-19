@@ -151,10 +151,64 @@ class TestPausasEBuracos(unittest.TestCase):
         self.assertFalse(segs[0].completo)
         self.assertLess(segs[0].fim, 60)
 
+    def test_lacuna_longa_sem_quadros_fecha_o_segmento_antes_dela(self):
+        # A câmera trava 5 s (nenhum quadro, nem sem mão) no meio do gesto. O histórico guarda só
+        # 3 s: sem tratar a lacuna, o fim do segmento cairia no quadro depois dela.
+        px, t, _, _ = mao_parada_movendo_parada(parado_s=1.0, movendo_s=2.0)
+        corte = 60  # meio do movimento
+        t = t.copy()
+        t[corte:] += 5000
+        segs = segmentador.segmentar(para_landmarks(px), t, 640, 480)
+        self.assertGreaterEqual(len(segs), 1)
+        self.assertFalse(segs[0].completo)
+        self.assertLess(segs[0].fim, corte)
+        self.assertLess(segs[0].t_fim_ms, t[corte - 1] + 1)
+
     def test_mao_ausente_o_tempo_todo(self):
         t = relogio(60, 30)
         pts = np.full((60, 21, 3), np.nan)
         self.assertEqual(segmentador.segmentar(pts, t, 640, 480), [])
+
+
+class TestDuracaoMaxima(unittest.TestCase):
+    def tremor(self, escala_px, ruido_px, segundos, semente=0, hz=30):
+        """Mão parada com tremor de `ruido_px` e régua (pulso a base do médio) de `escala_px`."""
+        n = int(segundos * hz)
+        forma = _FORMA.copy()
+        forma[9] = (escala_px, 0.0)
+        forma[1:9] *= escala_px / ESCALA_PX
+        forma[10:] *= escala_px / ESCALA_PX
+        rng = np.random.default_rng(semente)
+        return forma[None] + rng.normal(0, ruido_px, size=(n, 21, 2)), relogio(n, hz)
+
+    def test_tremor_de_mao_pequena_fecha_segmentos_e_volta_a_parado(self):
+        # Mão pequena (régua de 40 px) com tremor de 2 px: em escalas da mão é velocidade alta e
+        # o segmentador entra em MOVENDO. Sem teto de duração, o segmento ficaria aberto para sempre
+        px, t = self.tremor(40.0, 2.0, 100)
+        pts = para_landmarks(px)
+        seg = segmentador.Segmentador()
+        segs, estados = [], []
+        for i in range(len(pts)):
+            segs += seg.atualizar(pts[i], int(t[i]), 640, 480)
+            estados.append(seg.estado)
+        self.assertGreaterEqual(len(segs), 10)
+        self.assertTrue(all(not s.completo for s in segs))
+        # Nenhum segmento passa do teto (mais a folga da janela e da confirmação)
+        folga = segmentador.JANELA_VELOCIDADE_MS + 100
+        self.assertTrue(all(s.t_fim_ms - s.t_inicio_ms <= segmentador.DURACAO_MAX_MS + folga for s in segs))
+        # Depois de cada fechamento o estado volta a PARADO (e não fica preso em MOVENDO)
+        self.assertGreaterEqual(estados.count(segmentador.PARADO), len(segs))
+        self.assertIn(segmentador.PARADO, estados[len(estados) // 2:])
+
+    def test_gesto_normal_abaixo_do_teto_nao_e_cortado(self):
+        px, t, _, _ = mao_parada_movendo_parada(movendo_s=1.0)
+        segs = segmentador.segmentar(para_landmarks(px), t, 640, 480)
+        self.assertEqual([s.completo for s in segs], [True])
+
+    def test_teto_esta_marcado_como_nao_calibrado(self):
+        fonte = (RAIZ / "src" / "segmentador.py").read_text(encoding="utf-8")
+        trecho = fonte.split("DURACAO_MAX_MS =")[0].rsplit("\n\n", 1)[-1]
+        self.assertIn("NAO_CALIBRADO", trecho)
 
 
 class TestFluxo(unittest.TestCase):
