@@ -118,6 +118,67 @@ class TestPersonalizados(unittest.TestCase):
             with self.subTest(rotulo), self.assertRaises(ValueError):
                 vocabulario.remover(rotulo, self.arquivo)
 
+    def test_editar_troca_so_o_texto(self):
+        vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=self.arquivo)
+        vocabulario.editar("OBRIGADO", "  Muito obrigado ", self.arquivo)
+        vocab = vocabulario.carregar(personalizado=self.arquivo)
+        self.assertEqual(vocab["OBRIGADO"], {"rotulo": "OBRIGADO", "texto": "Muito obrigado", "tipo": "frase", "modo": "estatico"})
+
+    def test_editar_recusa_base_inexistente_e_texto_vazio(self):
+        vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=self.arquivo)
+        for rotulo, texto in (("A", "x"), ("NENHUM", "x"), ("ESPACO", "x"), ("OLA", "x"), ("NAO_EXISTE", "x"),
+                              ("OBRIGADO", ""), ("OBRIGADO", "   ")):
+            with self.subTest(rotulo, texto=texto), self.assertRaises(ValueError):
+                vocabulario.editar(rotulo, texto, self.arquivo)
+        self.assertEqual(vocabulario.carregar(personalizado=self.arquivo)["OBRIGADO"]["texto"], "Obrigado")
+
+    def test_arquivar_tira_de_estaticos_e_restaurar_devolve(self):
+        vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=self.arquivo)
+        original = self.arquivo.read_text(encoding="utf-8")
+        vocabulario.arquivar("OBRIGADO", self.arquivo)
+        vocab = vocabulario.carregar(personalizado=self.arquivo)
+        self.assertNotIn("OBRIGADO", vocabulario.estaticos(vocab))
+        self.assertEqual(vocabulario.arquivados(vocab), ["OBRIGADO"])
+        vocabulario.restaurar("OBRIGADO", self.arquivo)
+        self.assertIn("OBRIGADO", vocabulario.estaticos(vocabulario.carregar(personalizado=self.arquivo)))
+        # Restaurar volta ao formato original, sem campo sobrando
+        self.assertEqual(self.arquivo.read_text(encoding="utf-8"), original)
+
+    def test_arquivado_de_movimento_sai_dos_pendentes(self):
+        vocabulario.adicionar("TCHAU", "Tchau", "movimento", self.arquivo)
+        vocabulario.arquivar("TCHAU", self.arquivo)
+        vocab = vocabulario.carregar(personalizado=self.arquivo)
+        self.assertNotIn("TCHAU", [i["rotulo"] for i in vocabulario.em_movimento(vocab)])
+
+    def test_base_nunca_e_arquivada(self):
+        for rotulo in ("A", "NENHUM", "APAGAR", "OLA"):
+            for funcao in (vocabulario.arquivar, vocabulario.restaurar):
+                with self.subTest(rotulo, funcao=funcao.__name__), self.assertRaises(ValueError):
+                    funcao(rotulo, self.arquivo)
+        self.assertEqual(len(vocabulario.estaticos(vocabulario.carregar(personalizado=self.arquivo))), 30)
+
+    def test_adicionar_de_arquivado_orienta_a_restaurar(self):
+        vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=self.arquivo)
+        vocabulario.arquivar("OBRIGADO", self.arquivo)
+        with self.assertRaises(ValueError) as ctx:
+            vocabulario.adicionar("OBRIGADO", "Outro", personalizado=self.arquivo)
+        self.assertIn("restaurar", str(ctx.exception))
+
+    def test_arquivo_antigo_sem_o_campo_segue_valido(self):
+        self.arquivo.parent.mkdir()
+        item = {"rotulo": "OBRIGADO", "texto": "Obrigado", "tipo": "frase", "modo": "estatico"}
+        self.arquivo.write_text(json.dumps([item]), encoding="utf-8")
+        vocab = vocabulario.carregar(personalizado=self.arquivo)
+        self.assertIn("OBRIGADO", vocabulario.estaticos(vocab))
+        self.assertFalse(vocabulario.arquivado(vocab["OBRIGADO"]))
+
+    def test_campo_arquivado_invalido_e_recusado(self):
+        self.arquivo.parent.mkdir()
+        item = {"rotulo": "OBRIGADO", "texto": "Obrigado", "tipo": "frase", "modo": "estatico", "arquivado": "sim"}
+        self.arquivo.write_text(json.dumps([item]), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            vocabulario.carregar(personalizado=self.arquivo)
+
 
 if __name__ == "__main__":
     unittest.main()
