@@ -76,10 +76,21 @@ Para associar uma posição nova a uma palavra ou frase:
 python src/sinais.py adicionar OBRIGADO "Obrigado"
 python src/sinais.py listar
 python src/sinais.py conferir OBRIGADO
+python src/sinais.py editar OBRIGADO --texto "Muito obrigado"
+python src/sinais.py arquivar OBRIGADO
+python src/sinais.py restaurar OBRIGADO
 python src/sinais.py remover OBRIGADO
 ```
 
 O rótulo usa maiúsculas, dígitos e `_`, começando por letra; não pode repetir um rótulo existente (as letras e os comandos são protegidos) e o texto falado não pode ser vazio (só os comandos da base, como `APAGAR` e `NENHUM`, são mudos). `--modo movimento` registra o sinal, mas ele só será reconhecido quando existir o modelo de sequências; hoje não é gravado nem reconhecido. `listar` mostra os sinais de movimento como "aguardando modelo de sequências", e o aplicativo os lista na barra lateral. `remover` recusa o sinal que já tem dados gravados na base inicial ou em `data/pontos/sessoes/`, e informa o arquivo; apague ou mova esse arquivo antes.
+
+Para corrigir ou desfazer sem perder dados:
+
+* `editar ROTULO --texto "..."` troca o texto falado de um sinal personalizado; as gravações não mudam e o texto não pode ser vazio.
+* `arquivar ROTULO` tira o sinal de uso sem apagar as gravações: ele sai do `--rotulos` padrão do coletor, do preparo (ignorado com aviso) e do texto do aplicativo. `restaurar ROTULO` desfaz, e o preparo volta a dar as mesmas contagens. `listar` mostra os arquivados à parte, e `adicionar` de um rótulo arquivado orienta a usar `restaurar`.
+* Um rótulo que não está no vocabulário continua sendo erro no preparo; só o arquivado é ignorado.
+* Um modelo treinado antes de arquivar ainda tem a classe: o aplicativo a ignora e avisa na barra lateral. Treine de novo para tirá-la.
+* As letras e os comandos da base (incluindo `NENHUM`) nunca são editados nem arquivados. Arquivos personalizados antigos, sem o campo `arquivado`, continuam válidos.
 
 Fluxo completo:
 
