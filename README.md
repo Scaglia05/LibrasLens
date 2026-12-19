@@ -24,6 +24,7 @@ A base fixa (alfabeto e comandos) está em `src/vocabulario.json` e não pode se
 | `A` a `Z` | acrescenta a letra | presente na base inicial |
 | `ESPACO` | acrescenta um espaço | presente na base inicial |
 | `APAGAR` | remove o último item (letra, espaço ou frase inteira) | presente na base inicial |
+| `NENHUM` | nenhum: mão em repouso; zera a confirmação em andamento | exige coleta e novo treino (ver "Classe NENHUM") |
 | `EU_TE_AMO` | acrescenta "Eu te amo" | exige coleta e novo treino |
 | `OLA`, `TUDO_BEM` | nenhum | marcados como sinais com movimento; não são gravados nem reconhecidos |
 
@@ -90,6 +91,9 @@ Para corrigir ou desfazer sem perder dados:
 * `arquivar ROTULO` tira o sinal de uso sem apagar as gravações: ele sai do `--rotulos` padrão do coletor, do preparo (ignorado com aviso) e do texto do aplicativo. `restaurar ROTULO` desfaz, e o preparo volta a dar as mesmas contagens. `listar` mostra os arquivados à parte, e `adicionar` de um rótulo arquivado orienta a usar `restaurar`.
 * Um rótulo que não está no vocabulário continua sendo erro no preparo; só o arquivado é ignorado.
 * Um modelo treinado antes de arquivar ainda tem a classe: o aplicativo a ignora e avisa na barra lateral. Treine de novo para tirá-la.
+* Depois de `arquivar` ou `restaurar`, rode `python src/preprocessar.py` de novo antes de `treinar.py`; sem isso o treino usa o preparo antigo. Arquivar um sinal já arquivado (ou restaurar um ativo) apenas avisa que nada mudou.
+* Esses comandos recusam, com `Erro:`, um arquivo personalizado corrompido (item que não é objeto, sem `rotulo` ou com rótulo da base).
+* O aplicativo relê o vocabulário a cada execução: `editar` vale sem reiniciar, e o texto já montado é mantido.
 * As letras e os comandos da base (incluindo `NENHUM`) nunca são editados nem arquivados. Arquivos personalizados antigos, sem o campo `arquivado`, continuam válidos.
 
 Fluxo completo:
@@ -111,7 +115,7 @@ Depois do treino, `metricas.json` traz `confusao`: a matriz do teste, o tamanho 
 
 #### Classe NENHUM
 
-A rede sempre escolhe uma classe, e com a mão em repouso uma frase poderia ser disparada. O vocabulário traz a classe `NENHUM` (comando sem texto) para isso. Grave-a com a mão relaxada em vários ângulos, a mão subindo e descendo, e as transições entre sinais, ao menos 200 amostras seguidas: `python src/coletar.py --sinalizador P01 --rotulos NENHUM,A,B`. Ela entra por padrão em `--rotulos`. O aplicativo não escreve nada ao vê-la e zera a confirmação em andamento. Se `NENHUM` não for gravada, ela não vira classe, e o modelo continua válido, mas sem proteção contra disparos com a mão em repouso. Uma `NENHUM` mal gravada (por exemplo, contendo uma pose de letra) reduz a acurácia das letras.
+A rede sempre escolhe uma classe, e com a mão em repouso uma frase poderia ser disparada. O vocabulário traz a classe `NENHUM` (comando sem texto) para isso. Grave-a com a mão relaxada em vários ângulos, a mão subindo e descendo, e as transições entre sinais, ao menos 200 amostras seguidas: `python src/coletar.py --sinalizador P01 --rotulos NENHUM,A,B`. Ela entra por padrão em `--rotulos`. O aplicativo não escreve nada ao vê-la e zera a confirmação em andamento, com qualquer confiança da rede (o mesmo vale para uma classe arquivada); já as demais classes só contam quando a confiança passa de 0,98. Se `NENHUM` não for gravada, ela não vira classe, e o modelo continua válido, mas sem proteção contra disparos com a mão em repouso. Uma `NENHUM` mal gravada (por exemplo, contendo uma pose de letra) reduz a acurácia das letras.
 
 Limitações dos sinais personalizados:
 
