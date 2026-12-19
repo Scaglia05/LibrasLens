@@ -60,6 +60,20 @@ class TestLimite(unittest.TestCase):
         self.assertTrue(precisa)
         self.assertIn("ONNX", texto)
 
+    def test_a_chamada_direta_vem_antes_de_dll_onnx_ou_tflite(self):
+        # O ganho barato (cerca de 6 ms contra cerca de 55 ms do predict) tem de ser o primeiro conselho
+        _, texto = lat.avaliar_limite(72.9)
+        self.assertIn("training=False", texto)
+        self.assertLess(texto.index("training=False"), texto.index("DLL"))
+        self.assertLess(texto.index("training=False"), texto.index("ONNX"))
+        self.assertLess(texto.index("training=False"), texto.index("TFLite"))
+
+    def test_regra_final_cita_a_chamada_direta_primeiro(self):
+        codigo, saida = executar("--n", "5", "--pular", "hands", "estatico")
+        self.assertEqual(codigo, 0, saida)
+        regra = saida[saida.index("Regra:"):]
+        self.assertLess(regra.index("training=False"), regra.index("DLL"))
+
     def test_ate_50_ms_nao_implementa_nada(self):
         for valor in (12.0, 50.0):  # "passar de 50": exatamente 50 não passa
             precisa, texto = lat.avaliar_limite(valor)

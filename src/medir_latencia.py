@@ -27,6 +27,10 @@ import numpy as np
 # nunca medido com câmera e pessoas.
 LIMITE_MS = 50.0
 LARGURA, ALTURA = 640, 480
+# Medido nesta máquina (README, Limites): a chamada direta evita o custo fixo do `predict` (laço de
+# lotes, callbacks) e é o ganho mais barato, então vem antes de DLL, ONNX ou TFLite em toda mensagem
+CHAMADA_DIRETA = "modelo(x, training=False)"
+GANHO_CHAMADA_DIRETA = "cerca de 6 ms contra cerca de 55 ms do predict, medidos aqui"
 AQUECIMENTO = 3  # chamadas descartadas: a primeira carrega caches e infla o p95
 
 
@@ -55,8 +59,9 @@ def cronometrar(funcao, repeticoes, aquecimento=AQUECIMENTO):
 def avaliar_limite(p95_ms, limite=LIMITE_MS):
     """(precisa, texto): a regra da ficha. Só passa do limite estritamente acima dele."""
     if p95_ms > limite:
-        return True, (f"p95 de {p95_ms:.1f} ms passa de {limite:g} ms: vale estudar DLL, ONNX ou TFLite "
-                      "para o gargalo (meça de novo depois para provar o ganho).")
+        return True, (f"p95 de {p95_ms:.1f} ms passa de {limite:g} ms: primeiro troque `modelo.predict` pela chamada "
+                      f"direta `{CHAMADA_DIRETA}` ({GANHO_CHAMADA_DIRETA}); só se ainda passar vale estudar DLL, "
+                      "ONNX ou TFLite para o gargalo (meça de novo depois para provar o ganho).")
     return False, (f"p95 de {p95_ms:.1f} ms não passa de {limite:g} ms: não implementar DLL, ONNX nem TFLite.")
 
 
@@ -250,8 +255,9 @@ def main(argv=None):
         print(f"Soma dos p95{parcial}: {total:.1f} ms por quadro (limite superior do p95 do conjunto).")
         _, texto_regra = avaliar_limite(total)
         print(texto_regra)
-    print(f"Regra: DLL, ONNX ou TFLite só se o p95 por quadro passar de {LIMITE_MS:g} ms com o dinâmico "
-          "ligado. O limite é provisório (NAO_CALIBRADO) e o número só vale nesta máquina.")
+    print(f"Regra: primeiro a chamada direta `{CHAMADA_DIRETA}` ({GANHO_CHAMADA_DIRETA}); depois, DLL, ONNX ou "
+          f"TFLite só se o p95 por quadro ainda passar de {LIMITE_MS:g} ms com o dinâmico ligado. O limite é "
+          "provisório (NAO_CALIBRADO) e o número só vale nesta máquina.")
     return 0
 
 
