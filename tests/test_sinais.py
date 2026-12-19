@@ -175,6 +175,31 @@ class TestSinais(unittest.TestCase):
                     # recusar nao pode alterar o arquivo
                     self.assertEqual(self.pers.read_text(encoding="utf-8"), antes)
 
+    def test_conferir_nao_diz_sem_confusao_junto_de_atencao(self):
+        medida = {"taxa": 0.0, "classe": None, "validacao": 200, "para": {}, "de": {"B": 0.05},
+                  "validacao_classes": {"B": 200}}
+        linhas = "\n".join(sinais.linhas_confusao("X", medida))
+        self.assertIn("ATENÇÃO", linhas)
+        self.assertNotIn("Sem confusão", linhas)
+        limpa = dict(medida, de={})
+        self.assertIn("Sem confusão", "\n".join(sinais.linhas_confusao("X", limpa)))
+
+    def test_conferir_informa_e_avisa_validacao_pequena(self):
+        medida = {"taxa": 0.0, "classe": None, "validacao": 12, "para": {}, "de": {},
+                  "validacao_classes": {"B": 300, "C": 7}}
+        linhas = "\n".join(sinais.linhas_confusao("X", medida))
+        self.assertIn("12", linhas)
+        self.assertIn("C", linhas)
+        self.assertIn("pequena", linhas)
+        grande = dict(medida, validacao=500, validacao_classes={"B": 300})
+        self.assertNotIn("pequena", "\n".join(sinais.linhas_confusao("X", grande)))
+
+    def test_medir_confusao_devolve_tamanho_por_classe(self):
+        blocos = [("a", "A", amostras(mao_base(1), 200, 0.01, 1)), ("a", "B", amostras(mao_base(2), 200, 0.01, 2))]
+        medida = sinais.medir_confusao("A", blocos)
+        self.assertEqual(set(medida["validacao_classes"]), {"B"})
+        self.assertGreater(medida["validacao_classes"]["B"], 0)
+
 
 def mao_base(semente):
     """Mão aleatória (63 valores) que serve de centro de uma classe sintética."""

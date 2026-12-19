@@ -20,6 +20,9 @@ from preprocessar import carregar_blocos, dividir
 from sessao import DIR_SESSOES
 from treinar import CORTE_CONFUSAO
 
+# Com N amostras a taxa só tem resolução de 1/N: abaixo de 100 nem o corte de 1% é mensurável
+MIN_VALIDACAO = 100
+
 LEGADO = Path(__file__).resolve().parent.parent / "data" / "pontos" / "dados_libras.csv"
 
 
@@ -62,7 +65,8 @@ def medir_confusao(rotulo, blocos):
     Usa o mesmo corte do preparo (`dividir`), então mede em quadros que o
     treino nunca viu. É um teste barato, antes de treinar a rede: se o 1-NN
     já confunde o par, a rede também tende a confundir.
-    Devolve {"taxa", "classe", "validacao", "para": {classe: taxa}, "de": {classe: taxa}}.
+    Devolve {"taxa", "classe", "validacao", "validacao_classes": {classe: n},
+    "para": {classe: taxa}, "de": {classe: taxa}}.
     """
     # Importado aqui: adicionar, listar e remover não precisam do scikit-learn
     from sklearn.neighbors import KNeighborsClassifier
@@ -97,21 +101,35 @@ def medir_confusao(rotulo, blocos):
     return {
         "taxa": float(sum(para.values())), "classe": pior,
         "validacao": int((real == i).sum()), "para": para, "de": de,
+        "validacao_classes": {classes[c]: int((real == c).sum()) for c in range(len(classes)) if c != i},
     }
 
 
 def linhas_confusao(rotulo, medida, corte=CORTE_CONFUSAO):
     """Texto do resultado de `medir_confusao`, com o aviso da limitação."""
     linhas = [f"{rotulo}: {medida['taxa']:.1%} de {medida['validacao']} amostras de validação caem em outra classe."]
+    confundido = False
     if medida["classe"] is not None and medida["taxa"] > corte:
+        confundido = True
         linhas.append(
             f"  ATENÇÃO: mais confundido com {medida['classe']} ({medida['para'][medida['classe']]:.1%})."
         )
-    elif medida["taxa"] <= corte:
-        linhas.append("  Sem confusão acima de 1% com as demais classes gravadas.")
     for classe, fracao in sorted(medida["de"].items(), key=lambda p: -p[1]):
         if fracao > corte:
+            confundido = True
             linhas.append(f"  ATENÇÃO: {classe} é previsto como {rotulo} em {fracao:.1%} das suas amostras.")
+    # Só afirma ausência de confusão se nenhum dos dois sentidos passou do corte
+    if not confundido:
+        linhas.append("  Sem confusão acima de 1% com as demais classes gravadas.")
+    # Taxa sobre poucas amostras engana: mostra o tamanho e avisa quando é pequeno
+    tamanhos = {rotulo: medida["validacao"], **medida.get("validacao_classes", {})}
+    linhas.append("  Validação por classe: " + ", ".join(f"{c} {n}" for c, n in tamanhos.items()) + ".")
+    pequenas = [c for c, n in tamanhos.items() if n < MIN_VALIDACAO]
+    if pequenas:
+        linhas.append(
+            f"  AVISO: validação pequena (menos de {MIN_VALIDACAO} amostras) em {', '.join(pequenas)}; "
+            "a taxa é pouco confiável. Grave mais quadros."
+        )
     linhas.append("  Limitação: a validação vem da mesma pessoa e sessão; só gravações de mais pessoas medem a confusão real.")
     return linhas
 
