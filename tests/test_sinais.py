@@ -1,0 +1,96 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ / "src"))
+
+import sinais  # noqa: E402
+import vocabulario  # noqa: E402
+
+
+class TestSinais(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.pasta = Path(temp.name)
+        self.pers = self.pasta / "pers.json"
+        self.sessoes = self.pasta / "sessoes"
+        self.sessoes.mkdir()
+        self.legado = self.pasta / "legado.csv"
+        self.legado.write_text("p0_x,label\n0.1,A\n", encoding="utf-8")
+        self.saidas = []
+
+    def rodar(self, *argv):
+        codigo = sinais.executar(
+            sinais.ler_argumentos(list(argv)), self.pers, self.legado, self.sessoes, self.saidas.append
+        )
+        return codigo
+
+    def test_adicionar_e_listar(self):
+        self.assertEqual(self.rodar("adicionar", "OBRIGADO", "Obrigado"), 0)
+        self.assertEqual(self.rodar("listar"), 0)
+        listagem = "\n".join(self.saidas)
+        self.assertIn("OBRIGADO", listagem)
+        self.assertIn("ESPACO", listagem)
+        self.assertIn("OBRIGADO", vocabulario.carregar(personalizado=self.pers))
+
+    def test_movimento_aparece_marcado(self):
+        self.rodar("adicionar", "TCHAU", "Tchau", "--modo", "movimento")
+        self.saidas.clear()
+        self.rodar("listar")
+        self.assertTrue(any("TCHAU" in l and "movimento" in l for l in self.saidas))
+
+    def test_recusas(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        for argv in (
+            ("adicionar", "A", "x"),
+            ("adicionar", "OBRIGADO", "outro"),
+            ("adicionar", "obrigado", "x"),
+            ("adicionar", "X Y", "x"),
+            ("adicionar", "NOVO", "   "),
+        ):
+            with self.subTest(argv):
+                self.assertEqual(self.rodar(*argv), 1)
+        self.assertEqual(len(vocabulario.ler_personalizados(self.pers)), 1)
+
+    def test_remover_sem_dados(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        self.assertEqual(self.rodar("remover", "OBRIGADO"), 0)
+        self.assertEqual(vocabulario.ler_personalizados(self.pers), [])
+
+    def test_remover_recusa_com_sessao(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        (self.sessoes / "20260101-000000_P01.csv").write_text(
+            "p0_x,label,sinalizador\n0.1,OBRIGADO,P01\n", encoding="utf-8"
+        )
+        self.assertEqual(self.rodar("remover", "OBRIGADO"), 1)
+        self.assertIn("20260101-000000_P01.csv", self.saidas[-1])
+        self.assertEqual(len(vocabulario.ler_personalizados(self.pers)), 1)
+
+    def test_remover_recusa_com_legado(self):
+        self.legado.write_text("p0_x,label\n0.1,OBRIGADO\n", encoding="utf-8")
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        self.assertEqual(self.rodar("remover", "OBRIGADO"), 1)
+
+    def test_sessao_so_com_cabecalho_nao_bloqueia(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        (self.sessoes / "vazia.csv").write_text("p0_x,label\n", encoding="utf-8")
+        (self.sessoes / "totalmente_vazia.csv").write_text("", encoding="utf-8")
+        self.assertEqual(self.rodar("remover", "OBRIGADO"), 0)
+
+    def test_letra_e_inexistente_nunca_removidas(self):
+        for rotulo in ("A", "ESPACO", "NAOEXISTE"):
+            with self.subTest(rotulo):
+                self.assertEqual(self.rodar("remover", rotulo), 1)
+        self.assertIn("A", vocabulario.carregar(personalizado=self.pers))
+
+    def test_arquivo_corrompido_da_erro_claro(self):
+        self.pers.write_text("{ nao e json", encoding="utf-8")
+        self.assertEqual(self.rodar("listar"), 1)
+        self.assertIn("pers.json", self.saidas[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()
