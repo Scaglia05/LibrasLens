@@ -209,3 +209,69 @@ def reamostrar(valores, t_ms, grade_hz):
     # Coincidência exata com um quadro: usa-o direto (0 * NaN do vizinho seria NaN)
     grade = np.where(w <= 1e-12, ant, np.where(w >= 1 - 1e-12, prox, grade))
     return grade, tg
+
+
+# Barreira de qualidade da gravação. NAO_CALIBRADO: palpites a revisar com os dados do G1.
+QUAL_MIN_QUADROS = 15
+QUAL_MIN_FRACAO_MAO = 0.8
+QUAL_BURACO_MAX_MS = 200
+QUAL_FPS_MIN = 15.0
+# Alcance mínimo do ponto que mais se move, em escalas da mão: abaixo disso é tremor ou mão parada
+QUAL_ALCANCE_MIN = 0.5
+
+
+def qualidade(pontos, t_ms, largura=1, altura=1):
+    """Barreira antes de salvar uma repetição: devolve (aprovado, lista de motivos).
+
+    Reprova o que o modelo aprenderia como ruído: poucos quadros, mão ausente demais ou
+    por muito tempo seguido, taxa de quadros baixa (traço grosseiro) e ausência de
+    movimento. Todos os motivos são listados, não só o primeiro, para quem grava
+    corrigir de uma vez. `largura` e `altura` convertem x e y em pixels (como em `vetores`).
+    """
+    pts = np.asarray(pontos, dtype=np.float64)
+    t = np.asarray(t_ms, dtype=np.float64)
+    if pts.ndim != 3 or pts.shape[1:] != (N_PONTOS, 3):
+        raise ValueError(f"Esperado (T, {N_PONTOS}, 3); recebido {pts.shape}.")
+    if t.shape != (len(pts),):
+        raise ValueError(f"t_ms deve ter {len(pts)} valores; recebido {t.shape}.")
+
+    motivos = []
+    n = len(pts)
+    if n < QUAL_MIN_QUADROS:
+        motivos.append(f"poucos quadros: {n} (mínimo {QUAL_MIN_QUADROS})")
+
+    com_mao = ~np.isnan(pts).any(axis=(1, 2))
+    fracao = float(com_mao.mean()) if n else 0.0
+    if fracao < QUAL_MIN_FRACAO_MAO:
+        motivos.append(f"mão presente em só {100 * fracao:.0f}% dos quadros (mínimo {100 * QUAL_MIN_FRACAO_MAO:.0f}%)")
+
+    # Maior falha, medida em tempo entre os quadros com mão que a cercam (nas pontas, até o
+    # quadro mais próximo): mede o que o relógio viu, não só a contagem de quadros
+    validos = np.flatnonzero(com_mao)
+    maior = 0.0
+    if len(validos):
+        bordas = np.concatenate(([-1], validos, [n]))
+        for a, b in zip(bordas[:-1], bordas[1:]):
+            if b - a > 1:
+                ini = t[a] if a >= 0 else t[a + 1]
+                fim = t[b] if b < n else t[b - 1]
+                maior = max(maior, fim - ini)
+    if len(validos) and maior > QUAL_BURACO_MAX_MS:
+        motivos.append(f"falha de {maior:.0f} ms sem mão (máximo {QUAL_BURACO_MAX_MS} ms)")
+
+    duracao = t[-1] - t[0] if n >= 2 else 0.0
+    fps = 1000.0 * (n - 1) / duracao if duracao > 0 else 0.0
+    if fps < QUAL_FPS_MIN:
+        motivos.append(f"fps médio {fps:.1f} (mínimo {QUAL_FPS_MIN:g})")
+
+    # Movimento: alcance (diagonal da caixa) do ponto que mais se move, em escalas da mão
+    if com_mao.sum() >= 2:
+        px = pts[com_mao][:, :, :2] * np.array([largura, altura], dtype=np.float64)
+        escala = float(np.median(np.linalg.norm(px[:, BASE_DEDO_MEDIO] - px[:, 0], axis=1)))
+        alcance = float(np.linalg.norm(px.max(axis=0) - px.min(axis=0), axis=1).max())
+        if escala < _ESCALA_MIN or alcance / escala < QUAL_ALCANCE_MIN:
+            motivos.append("sem movimento suficiente (mão parada ou só tremor)")
+    else:
+        motivos.append("sem movimento suficiente (mão parada ou só tremor)")
+
+    return (not motivos), motivos
