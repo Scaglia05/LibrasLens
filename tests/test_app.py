@@ -40,6 +40,38 @@ class TestBarraLateral(unittest.TestCase):
         vocab = vocabulario.carregar(personalizado=Path("nao_existe.json"))
         self.assertEqual({i["rotulo"] for i in vocabulario.em_movimento(vocab)}, {"OLA", "TUDO_BEM"})
 
+    def test_modelo_com_classe_arquivada_nao_quebra_o_app(self):
+        import modelos
+
+        with tempfile.TemporaryDirectory() as temp:
+            pasta = Path(temp) / "20260101-000000"
+            pasta.mkdir()
+            (pasta / "classes.json").write_text(json.dumps(["A", "OBRIGADO"]), encoding="utf-8")
+            (pasta / "modelo.h5").write_bytes(b"")
+            pers = Path(temp) / "pers.json"
+            pers.write_text(json.dumps([{
+                "rotulo": "OBRIGADO", "texto": "Obrigado", "tipo": "frase", "modo": "estatico", "arquivado": True,
+            }]), encoding="utf-8")
+            with mock.patch.object(vocabulario, "PERSONALIZADO", pers), \
+                    mock.patch.object(modelos, "mais_recente", lambda: pasta):
+                at = AppTest.from_file(str(RAIZ / "src" / "app.py"), default_timeout=60).run()
+        self.assertFalse(at.exception)
+        avisos = " ".join(w.value for w in at.sidebar.warning)
+        self.assertIn("OBRIGADO", avisos)
+        self.assertNotIn("A,", avisos)
+
+    def test_helper_de_classes_arquivadas(self):
+        import modelos
+
+        vocab = vocabulario.carregar(personalizado=Path("nao_existe.json"))
+        vocab["X"] = {"rotulo": "X", "texto": "x", "tipo": "frase", "modo": "estatico", "arquivado": True}
+        self.assertEqual(modelos.classes_arquivadas(["A", "X"], vocab), ["X"])
+
+    def test_sinal_arquivado_nao_aparece_na_barra_lateral(self):
+        at = self.rodar([{"rotulo": "TCHAU", "texto": "Tchau", "tipo": "frase", "modo": "movimento", "arquivado": True}])
+        self.assertFalse(at.exception)
+        self.assertNotIn("TCHAU", self.textos(at))
+
 
 if __name__ == "__main__":
     unittest.main()

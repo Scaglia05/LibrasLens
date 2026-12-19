@@ -85,6 +85,10 @@ def carregar_blocos(legado, pasta_sessoes):
         for rotulo, bloco in df.groupby("label", sort=False):
             if rotulo not in vocab:
                 raise ValueError(f"{caminho.name}: rótulo fora do vocabulário: {rotulo}")
+            # Arquivado mantém as gravações, mas fora do treino; rótulo desconhecido segue sendo erro
+            if vocabulario.arquivado(vocab[rotulo]):
+                print(f"⚠️ {caminho.name}: {rotulo} está arquivado, ignorado.")
+                continue
             if rotulo not in estaticos:
                 print(f"⚠️ {caminho.name}: {rotulo} tem movimento, ignorado.")
                 continue

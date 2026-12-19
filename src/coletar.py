@@ -53,6 +53,8 @@ def ler_argumentos(argv=None):
         for rotulo in args.rotulos:
             if rotulo not in vocab:
                 parser.error(f"Rótulo desconhecido: {rotulo}")
+            if vocabulario.arquivado(vocab[rotulo]):
+                parser.error(f"{rotulo} está arquivado. Use `python src/sinais.py restaurar {rotulo}`.")
             if vocab[rotulo]["modo"] != "estatico":
                 parser.error(f"{rotulo} tem movimento: um quadro não basta, não é gravado.")
             # Com --rotulos explícito, --tipos também vale: evita gravar o que o usuário excluiu

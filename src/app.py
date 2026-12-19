@@ -70,7 +70,8 @@ st.set_page_config(page_title="Libras Vision 2026", layout="wide")
 st.title("🤟 Tradutor Geométrico Inteligente")
 
 # Antes da checagem do modelo: o aviso vale mesmo sem modelo treinado
-pendentes = vocabulario.em_movimento(vocabulario.carregar())
+vocab_ativo = vocabulario.carregar()
+pendentes = vocabulario.em_movimento(vocab_ativo)
 if pendentes:
     st.sidebar.subheader("Sinais com movimento")
     st.sidebar.caption("Aguardando modelo de sequências; ainda não são reconhecidos.")
@@ -86,8 +87,20 @@ if pasta_modelo is None:
     st.stop()
 st.caption(f"Modelo em uso: {pasta_modelo.name}")
 
+# Sinal arquivado depois do treino: a rede ainda tem a classe, então o app a ignora.
+# Lido aqui, sem o TensorFlow, para o aviso aparecer antes de ligar o sistema
+try:
+    arquivadas = modelos.classes_arquivadas(modelos.ler_classes(pasta_modelo, vocab_ativo), vocab_ativo)
+except (OSError, ValueError):
+    arquivadas = []  # o erro de verdade aparece ao ligar o sistema
+if arquivadas:
+    st.sidebar.warning(
+        f"Sinais arquivados ignorados neste modelo: {', '.join(arquivadas)}. "
+        "Treine de novo para tirá-los."
+    )
+
 if 'montador' not in st.session_state:
-    st.session_state.montador = Montador(vocabulario.carregar())
+    st.session_state.montador = Montador(vocab_ativo)
 montador = st.session_state.montador
 
 col_cam, col_info = st.columns([2, 1])
@@ -148,7 +161,7 @@ if run:
                 letra = classes[idx]
 
                 # Exigimos confiança alta pela precisão do modelo
-                sinal = letra if confianca > 0.98 else None
+                sinal = letra if confianca > 0.98 and letra not in arquivadas else None
                 if sinal:
                     cv2.putText(frame, f"SINAL: {sinal} ({confianca:.2%})", (50, h-50),
                                 cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 3)

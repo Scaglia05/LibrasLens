@@ -58,6 +58,19 @@ class TestArgumentos(unittest.TestCase):
                     coletar.ler_argumentos(argv)
 
 
+    def test_arquivado_sai_do_padrao_e_do_explicito(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pers = Path(temp) / "pers.json"
+            vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=pers)
+            with mock.patch.object(vocabulario, "PERSONALIZADO", pers):
+                self.assertIn("OBRIGADO", coletar.ler_argumentos(["--sinalizador", "P01"]).rotulos)
+                vocabulario.arquivar("OBRIGADO", pers)
+                self.assertNotIn("OBRIGADO", coletar.ler_argumentos(["--sinalizador", "P01"]).rotulos)
+                with contextlib.redirect_stderr(io.StringIO()) as erro, self.assertRaises(SystemExit):
+                    coletar.ler_argumentos(["--sinalizador", "P01", "--rotulos", "OBRIGADO,A"])
+                self.assertIn("restaurar", erro.getvalue())
+
+
 def dubles(quadros_ate_fechar=None, falha_no_quadro=None, camera=True):
     """cv2, mediapipe e winsound falsos, para exercitar o laço sem câmera."""
     estado = {"quadros": 0}
