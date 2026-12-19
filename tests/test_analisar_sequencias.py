@@ -92,6 +92,26 @@ class TestEnergiaDosPontos(Base):
         self.assertEqual(dados["ranking"][0]["ponto"], 8)
         self.assertIn("8", texto.splitlines()[3])  # contagem, cabeçalho, separador, 1ª linha
 
+    def test_acuracia_isolada_acompanha_o_ranking(self):
+        # Pontos 5 a 8 acompanham o gesto; o 3 fica parado. A acurácia só com o ponto 3 é acaso
+        sinteticos.gerar_conjunto(self.raiz, sinalizadores=("P01", "P02"), reps=12, reps_nenhum=24,
+                                  pontos_moveis=(8, 7, 6, 5), semente=2)
+        saida = self.pasta / "ranking.json"
+        codigo, texto = self.executar("pontos", "--raiz", str(self.raiz), "--saida", str(saida))
+        self.assertEqual(codigo, 0, texto)
+        por_ponto = {r["ponto"]: r for r in json.loads(saida.read_text(encoding="utf-8"))["ranking"]}
+        self.assertGreater(por_ponto[8]["acuracia_isolada"], 0.85)
+        self.assertGreater(por_ponto[8]["acuracia_isolada"], por_ponto[3]["acuracia_isolada"] + 0.2)
+        self.assertIn("Melhores por acurácia isolada", texto)
+
+    def test_sem_acuracia_pula_o_classificador(self):
+        self._gravar_so_ponto_8()
+        saida = self.pasta / "ranking.json"
+        codigo, _ = self.executar("pontos", "--raiz", str(self.raiz), "--saida", str(saida), "--sem-acuracia")
+        self.assertEqual(codigo, 0)
+        ranking = json.loads(saida.read_text(encoding="utf-8"))["ranking"]
+        self.assertNotIn("acuracia_isolada", ranking[0])
+
     def test_sem_dados_da_mensagem_clara_e_nao_cria_pasta(self):
         codigo, texto = self.executar("pontos", "--raiz", str(self.raiz))
         self.assertEqual(codigo, 1)

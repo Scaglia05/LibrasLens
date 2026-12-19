@@ -2,6 +2,7 @@
 
 Uso (a partir da raiz do projeto):
   python src/analisar_sequencias.py pontos [--raiz PASTA] [--saida ranking.json]
+                                           [--modelo logistica|floresta] [--sem-acuracia]
 
 Lê só `data/sequencias/proprio/` (ou a pasta de `--raiz`). Nunca altera os arquivos
 brutos: a escolha dos pontos é decisão do preparo (configuração), não do dado.
@@ -75,11 +76,28 @@ def energia_por_ponto(itens):
     return linhas
 
 
+def acrescentar_acuracia(ranking, itens, modelo="logistica"):
+    """Junta ao ranking a acurácia balanceada (validação cruzada por repetição) de cada ponto sozinho.
+
+    Importa o avaliador (scikit-learn) só aqui: o ranking de energia não precisa dele.
+    Preenche `acuracia_isolada` (None se não deu para avaliar) e `posicao_acuracia`.
+    """
+    import avaliar_sequencias
+
+    acuracias = avaliar_sequencias.acuracia_isolada(itens, [r["ponto"] for r in ranking], modelo)
+    for linha in ranking:
+        linha["acuracia_isolada"] = acuracias[linha["ponto"]]
+    ordem = sorted(ranking, key=lambda r: (r["acuracia_isolada"] is None, -(r["acuracia_isolada"] or 0), r["posicao"]))
+    for i, linha in enumerate(ordem, 1):
+        linha["posicao_acuracia"] = i if linha["acuracia_isolada"] is not None else None
+    return ranking
+
+
 def _formatar(valor):
     return "-" if valor is None else f"{valor:.3f}"
 
 
-def comando_pontos(raiz, saida=None):
+def comando_pontos(raiz, saida=None, modelo="logistica", com_acuracia=True):
     """Imprime o ranking dos pontos; devolve o código de saída (0 ok, 1 sem dados)."""
     try:
         itens = sequencias.carregar_pasta(raiz)
@@ -94,6 +112,8 @@ def comando_pontos(raiz, saida=None):
     if not ranking:
         print("Só há sequências de NENHUM, ou sem mão suficiente: grave J e Z para ranquear os pontos.")
         return 1
+    if com_acuracia:
+        acrescentar_acuracia(ranking, itens, modelo)
     contagem = {}
     for _, _, _, meta in itens:
         contagem[meta["sinal"]] = contagem.get(meta["sinal"], 0) + 1
@@ -106,11 +126,17 @@ def comando_pontos(raiz, saida=None):
 
     print(f"{len(itens)} repetições ({', '.join(f'{k}={v}' for k, v in sorted(contagem.items()))}), "
           f"{len(sinalizadores)} sinalizador(es).")
-    print(f"{'#':>2}  {'ponto':>5}  {'nome':<14} {'E traços':>10} {'E NENHUM':>10} {'contraste':>9}")
-    print("-" * 56)
+    print(f"{'#':>2}  {'ponto':>5}  {'nome':<14} {'E traços':>10} {'E NENHUM':>10} {'contraste':>9} {'acurácia':>9}")
+    print("-" * 66)
     for r in ranking:
         print(f"{r['posicao']:>2}  {r['ponto']:>5}  {r['nome']:<14} {_formatar(r['energia_tracos']):>10} "
-              f"{_formatar(r['energia_nenhum']):>10} {_formatar(r['contraste']):>9}")
+              f"{_formatar(r['energia_nenhum']):>10} {_formatar(r['contraste']):>9} "
+              f"{_formatar(r.get('acuracia_isolada')):>9}")
+    melhores = sorted((r for r in ranking if r.get("posicao_acuracia")), key=lambda r: r["posicao_acuracia"])[:3]
+    if melhores:
+        print("Melhores por acurácia isolada: " + ", ".join(f"{r['ponto']} ({r['acuracia_isolada']:.3f})" for r in melhores))
+    elif com_acuracia:
+        avisos.append("acurácia isolada indisponível (poucas repetições ou menos de duas classes com recorte).")
     for aviso in avisos:
         print(f"Aviso: {aviso}")
     if saida:
@@ -129,13 +155,16 @@ def montar_parser():
     p = sub.add_parser("pontos", help="ranking dos 21 pontos por energia de movimento")
     p.add_argument("--raiz", default=str(sequencias.RAIZ_PADRAO), help="pasta das sequências")
     p.add_argument("--saida", help="grava o ranking em JSON")
+    p.add_argument("--modelo", choices=("logistica", "floresta"), default="logistica",
+                   help="classificador da acurácia isolada (padrão: %(default)s)")
+    p.add_argument("--sem-acuracia", action="store_true", help="só a energia (mais rápido)")
     return parser
 
 
 def main(argv=None):
     args = montar_parser().parse_args(argv)
     if args.comando == "pontos":
-        return comando_pontos(args.raiz, args.saida)
+        return comando_pontos(args.raiz, args.saida, args.modelo, not args.sem_acuracia)
     return 2
 
 
