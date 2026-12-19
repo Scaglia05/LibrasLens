@@ -200,6 +200,22 @@ class TestSinais(unittest.TestCase):
         self.assertEqual(set(medida["validacao_classes"]), {"B"})
         self.assertGreater(medida["validacao_classes"]["B"], 0)
 
+    def test_arquivar_duas_vezes_e_restaurar_sem_arquivar_dizem_que_ja_estava(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        self.saidas.clear()
+        self.assertEqual(self.rodar("restaurar", "OBRIGADO"), 0)
+        self.assertIn("já", self.saidas[-1])
+        self.assertNotIn("restaurado.", self.saidas[-1])
+        self.rodar("arquivar", "OBRIGADO")
+        self.assertIn("preprocessar.py", " ".join(self.saidas))
+        self.saidas.clear()
+        self.assertEqual(self.rodar("arquivar", "OBRIGADO"), 0)
+        self.assertEqual(len(self.saidas), 1)
+        self.assertIn("já", self.saidas[0])
+        self.saidas.clear()
+        self.assertEqual(self.rodar("restaurar", "OBRIGADO"), 0)
+        self.assertIn("preprocessar.py", " ".join(self.saidas))
+
 
 def mao_base(semente):
     """Mão aleatória (63 valores) que serve de centro de uma classe sintética."""

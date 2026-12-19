@@ -188,12 +188,24 @@ def executar(args, personalizado=None, legado=LEGADO, pasta_sessoes=DIR_SESSOES,
             item = vocabulario.editar(args.rotulo, args.texto, personalizado)
             saida(f"Sinal {item['rotulo']} agora diz {item['texto']!r}. As gravações não mudam.")
         elif args.comando == "arquivar":
+            ja = vocabulario.arquivado(vocabulario.carregar(personalizado=personalizado).get(args.rotulo, {}))
+            if ja:
+                saida(f"Sinal {args.rotulo} já estava arquivado; nada mudou.")
+                return 0
             vocabulario.arquivar(args.rotulo, personalizado)
             saida(f"Sinal {args.rotulo} arquivado. As gravações ficam; o preparo as ignora até `restaurar`.")
+            saida("Rode `python src/preprocessar.py` de novo: sem isso, o treino usa o preparo antigo.")
             saida("Um modelo já treinado continua com a classe, mas o app a ignora; treine de novo para tirá-la.")
         elif args.comando == "restaurar":
+            existente = vocabulario.carregar(personalizado=personalizado).get(args.rotulo)
+            proprios = {i["rotulo"] for i in vocabulario.ler_personalizados(personalizado)}
+            # Só o sinal do grupo pode já estar ativo; letra da base cai na recusa de restaurar()
+            if existente is not None and args.rotulo in proprios and not vocabulario.arquivado(existente):
+                saida(f"Sinal {args.rotulo} já estava ativo (não arquivado); nada mudou.")
+                return 0
             vocabulario.restaurar(args.rotulo, personalizado)
             saida(f"Sinal {args.rotulo} restaurado.")
+            saida("Rode `python src/preprocessar.py` de novo: sem isso, o treino usa o preparo antigo.")
         elif args.comando == "conferir":
             vocab = vocabulario.carregar(personalizado=personalizado)
             if args.rotulo not in vocab:
