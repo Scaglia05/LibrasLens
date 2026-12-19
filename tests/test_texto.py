@@ -69,6 +69,51 @@ class TestTexto(unittest.TestCase):
         self.quadros("NENHUM", texto.QUADROS_SOLTAR)
         self.assertEqual(self.quadros("EU_TE_AMO", 16), 1)
 
+    def test_atualizar_vocabulario_muda_o_texto_sem_perder_o_montado(self):
+        vocab = vocabulario.carregar()
+        vocab["OBRIGADO"] = {"rotulo": "OBRIGADO", "texto": "Obrigado", "tipo": "frase", "modo": "estatico"}
+        montador = texto.Montador(vocab)
+        montador.adicionar("A")
+        montador.adicionar("OBRIGADO")
+        self.assertEqual(montador.texto, "A Obrigado")
+        novo = dict(vocab, OBRIGADO=dict(vocab["OBRIGADO"], texto="Muito obrigado"))
+        montador.atualizar_vocabulario(novo)
+        self.assertEqual(montador.texto, "A Muito obrigado")
+        self.assertEqual(montador.itens, ["A", "OBRIGADO"])
+
+    def test_rotulo_que_sumiu_do_vocabulario_nao_derruba(self):
+        vocab = vocabulario.carregar()
+        vocab["OBRIGADO"] = {"rotulo": "OBRIGADO", "texto": "Obrigado", "tipo": "frase", "modo": "estatico"}
+        montador = texto.Montador(vocab)
+        montador.adicionar("A")
+        montador.adicionar("OBRIGADO")
+        montador.atualizar_vocabulario(vocabulario.carregar())
+        self.assertEqual(montador.texto, "A")
+
+    def test_sinal_do_quadro_nenhum_e_arquivada_zeram_em_qualquer_confianca(self):
+        f = texto.sinal_do_quadro
+        self.assertEqual(f("NENHUM", 0.5, []), "NENHUM")
+        self.assertEqual(f("NENHUM", 0.99, []), "NENHUM")
+        self.assertEqual(f("OBRIGADO", 0.5, ["OBRIGADO"]), "NENHUM")
+        self.assertEqual(f("OBRIGADO", 0.999, ["OBRIGADO"]), "NENHUM")
+
+    def test_sinal_do_quadro_letras_comuns_seguem_o_limiar(self):
+        f = texto.sinal_do_quadro
+        for letra in ("A", "J", "Z"):
+            self.assertEqual(f(letra, 0.99, ["OBRIGADO"]), letra)
+            self.assertIsNone(f(letra, 0.98, []))  # o limiar é estrito
+            self.assertIsNone(f(letra, 0.5, []))
+
+    def test_nenhum_de_baixa_confianca_interrompe_a_contagem(self):
+        # Fluxo do app: a decisão do quadro alimenta o montador
+        for _ in range(10):
+            self.montador.observar(texto.sinal_do_quadro("A", 0.99, []))
+        self.montador.observar(texto.sinal_do_quadro("NENHUM", 0.6, []))
+        confirmados = sum(
+            self.montador.observar(texto.sinal_do_quadro("A", 0.99, [])) is not None for _ in range(10)
+        )
+        self.assertEqual(confirmados, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

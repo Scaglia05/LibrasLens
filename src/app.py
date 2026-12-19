@@ -25,7 +25,7 @@ import numpy as np
 import modelos
 import vocabulario
 from pontos import extrair_mao, normalizar
-from texto import Montador
+from texto import Montador, sinal_do_quadro
 
 # Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
 RAIZ = Path(__file__).resolve().parent.parent
@@ -102,6 +102,8 @@ if arquivadas:
 if 'montador' not in st.session_state:
     st.session_state.montador = Montador(vocab_ativo)
 montador = st.session_state.montador
+# O vocabulário é relido a cada execução: `editar` vale sem reiniciar e o texto já montado fica
+montador.atualizar_vocabulario(vocab_ativo)
 
 col_cam, col_info = st.columns([2, 1])
 run = col_cam.toggle('LIGAR SISTEMA', value=False)
@@ -160,9 +162,9 @@ if run:
                 confianca = preds[0][idx]
                 letra = classes[idx]
 
-                # Exigimos confiança alta pela precisão do modelo
-                sinal = letra if confianca > 0.98 and letra not in arquivadas else None
-                if sinal:
+                # Exigimos confiança alta pela precisão do modelo; NENHUM e arquivada zeram a contagem
+                sinal = sinal_do_quadro(letra, confianca, arquivadas)
+                if sinal and sinal != "NENHUM":
                     cv2.putText(frame, f"SINAL: {sinal} ({confianca:.2%})", (50, h-50),
                                 cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 3)
                 montador.observar(sinal)
