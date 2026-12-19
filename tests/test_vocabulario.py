@@ -19,7 +19,17 @@ class TestVocabulario(unittest.TestCase):
         legado = pd.read_csv(RAIZ / "data" / "pontos" / "dados_libras.csv", usecols=["label"])
         rotulos = set(legado["label"])
         self.assertEqual(len(rotulos), 28)
-        self.assertLessEqual(rotulos, set(vocabulario.estaticos(vocabulario.carregar())))
+        # J e Z do legado agora são de movimento: seguem no vocabulário, fora dos estáticos
+        self.assertLessEqual(rotulos, set(vocabulario.carregar()))
+
+    def test_j_e_z_sao_de_movimento(self):
+        vocab = vocabulario.carregar()
+        estaticos = vocabulario.estaticos(vocab)
+        em_mov = [i["rotulo"] for i in vocabulario.em_movimento(vocab)]
+        for letra in ("J", "Z"):
+            self.assertNotIn(letra, estaticos)
+            self.assertIn(letra, em_mov)
+        self.assertEqual(len([r for r in estaticos if vocab[r]["tipo"] == "letra"]), 24)
 
     def test_frases_com_movimento_ficam_fora_dos_estaticos(self):
         vocab = vocabulario.carregar()
@@ -155,7 +165,7 @@ class TestPersonalizados(unittest.TestCase):
             for funcao in (vocabulario.arquivar, vocabulario.restaurar):
                 with self.subTest(rotulo, funcao=funcao.__name__), self.assertRaises(ValueError):
                     funcao(rotulo, self.arquivo)
-        self.assertEqual(len(vocabulario.estaticos(vocabulario.carregar(personalizado=self.arquivo))), 30)
+        self.assertEqual(len(vocabulario.estaticos(vocabulario.carregar(personalizado=self.arquivo))), 28)
 
     def test_adicionar_de_arquivado_orienta_a_restaurar(self):
         vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=self.arquivo)

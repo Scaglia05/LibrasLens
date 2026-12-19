@@ -83,12 +83,15 @@ class TestPreparo(unittest.TestCase):
         classes = json.loads((destino / "classes.json").read_text(encoding="utf-8"))
         return dados, classes, saida.getvalue()
 
-    def test_so_o_legado_da_9800_1680_1680_e_repete_igual(self):
+    def test_so_o_legado_da_9100_1560_1560_e_repete_igual(self):
         a, classes, texto = self.preparar(LEGADO, "a")
         b, _, _ = self.preparar(LEGADO, "b")
-        self.assertEqual([len(a[f"y_{c}"]) for c in preprocessar.CONJUNTOS], [9800, 1680, 1680])
-        self.assertIn("Descartados (folga): 840", texto)
-        self.assertEqual(len(classes), 28)
+        self.assertEqual([len(a[f"y_{c}"]) for c in preprocessar.CONJUNTOS], [9100, 1560, 1560])
+        self.assertIn("Descartados (folga): 780", texto)
+        self.assertEqual(len(classes), 26)
+        # J e Z do legado são ignorados com aviso, não em silêncio
+        self.assertIn("J tem movimento, ignorado", texto)
+        self.assertIn("Z tem movimento, ignorado", texto)
         for conjunto, por_classe in zip(preprocessar.CONJUNTOS, (350, 60, 60)):
             self.assertEqual(set(np.bincount(a[f"y_{conjunto}"])), {por_classe})
         self.assertEqual(sorted(a), sorted(b))

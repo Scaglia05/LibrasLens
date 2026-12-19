@@ -19,7 +19,7 @@ class TestArgumentos(unittest.TestCase):
     def test_validos(self):
         args = coletar.ler_argumentos(["--sinalizador", "P01", "--rotulos", "A, EU_TE_AMO"])
         self.assertEqual((args.rotulos, args.amostras), (["A", "EU_TE_AMO"], 500))
-        self.assertEqual(len(coletar.ler_argumentos(["--sinalizador", "P01"]).rotulos), 30)
+        self.assertEqual(len(coletar.ler_argumentos(["--sinalizador", "P01"]).rotulos), 28)
 
     def test_tipos(self):
         base = ["--sinalizador", "P01"]
@@ -29,10 +29,10 @@ class TestArgumentos(unittest.TestCase):
             # Arquivo temporário no lugar do real, que nunca é tocado
             with mock.patch.object(vocabulario, "PERSONALIZADO", pers):
                 letras = coletar.ler_argumentos(base + ["--tipos", "letra"]).rotulos
-                self.assertEqual(len(letras), 26)
+                self.assertEqual(len(letras), 24)
                 self.assertNotIn("OBRIGADO", letras)
                 self.assertEqual(coletar.ler_argumentos(base + ["--tipos", "frase"]).rotulos, ["EU_TE_AMO", "OBRIGADO"])
-                self.assertEqual(len(coletar.ler_argumentos(base).rotulos), 31)
+                self.assertEqual(len(coletar.ler_argumentos(base).rotulos), 29)
                 self.assertEqual(
                     coletar.ler_argumentos(base + ["--rotulos", "OBRIGADO", "--tipos", "frase,letra"]).rotulos,
                     ["OBRIGADO"],

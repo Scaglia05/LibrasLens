@@ -38,7 +38,7 @@ class TestBarraLateral(unittest.TestCase):
 
     def test_helper_separa_so_os_de_movimento(self):
         vocab = vocabulario.carregar(personalizado=Path("nao_existe.json"))
-        self.assertEqual({i["rotulo"] for i in vocabulario.em_movimento(vocab)}, {"OLA", "TUDO_BEM"})
+        self.assertEqual({i["rotulo"] for i in vocabulario.em_movimento(vocab)}, {"J", "Z", "OLA", "TUDO_BEM"})
 
     def test_modelo_com_classe_arquivada_nao_quebra_o_app(self):
         import modelos
