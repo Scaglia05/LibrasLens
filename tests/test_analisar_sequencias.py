@@ -24,6 +24,13 @@ class Base(unittest.TestCase):
         self.pasta = Path(temporaria.name)
         self.raiz = self.pasta / "sequencias"  # nunca data/sequencias real
 
+    def em_duas_sessoes(self):
+        """Reescreve o meta.sessao dos arquivos, alternando s1 e s2."""
+        for i, arquivo in enumerate(sorted(self.raiz.rglob("*.npz"))):
+            pontos, t_ms, meta = sequencias.carregar(arquivo)
+            meta["sessao"] = "s1" if i % 2 == 0 else "s2"
+            np.savez(arquivo, pontos=pontos, t_ms=t_ms, meta=np.array(json.dumps(meta)))
+
     def executar(self, *argv):
         saida, erro = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(saida), contextlib.redirect_stderr(erro):
@@ -104,6 +111,38 @@ class TestEnergiaDosPontos(Base):
         self.assertGreater(por_ponto[8]["acuracia_isolada"], 0.85)
         self.assertGreater(por_ponto[8]["acuracia_isolada"], por_ponto[3]["acuracia_isolada"] + 0.2)
         self.assertIn("Melhores por acurácia isolada", texto)
+
+    def test_aviso_de_configuracao_escolhida_nos_mesmos_dados(self):
+        self._gravar_so_ponto_8()
+        saida = self.pasta / "ranking.json"
+        codigo, texto = self.executar("pontos", "--raiz", str(self.raiz), "--saida", str(saida), "--sem-acuracia")
+        self.assertEqual(codigo, 0, texto)
+        aviso = "configuração escolhida nos mesmos dados: resultado otimista"
+        self.assertIn(aviso, texto)
+        self.assertIn(aviso, " ".join(json.loads(saida.read_text(encoding="utf-8"))["avisos"]))
+
+    def test_sessao_teste_fica_fora_do_ranking(self):
+        self._gravar_so_ponto_8()
+        self.em_duas_sessoes()
+        total = len(sequencias.carregar_pasta(self.raiz))
+        saida = self.pasta / "ranking.json"
+        codigo, texto = self.executar("pontos", "--raiz", str(self.raiz), "--saida", str(saida),
+                                      "--sem-acuracia", "--sessao-teste", "s2")
+        self.assertEqual(codigo, 0, texto)
+        dados = json.loads(saida.read_text(encoding="utf-8"))
+        self.assertEqual(sum(dados["repeticoes"].values()), total // 2)
+        self.assertEqual(dados["sessao_reservada"], "s2")
+        self.assertIn("reservada para o teste final", texto)
+
+    def test_sessao_teste_exige_mais_de_uma_sessao_e_que_ela_exista(self):
+        self._gravar_so_ponto_8()
+        codigo, texto = self.executar("pontos", "--raiz", str(self.raiz), "--sessao-teste", "sintetica")
+        self.assertEqual(codigo, 1)
+        self.assertIn("mais de uma sessão", texto)
+        self.em_duas_sessoes()
+        codigo, texto = self.executar("pontos", "--raiz", str(self.raiz), "--sessao-teste", "s9")
+        self.assertEqual(codigo, 1)
+        self.assertIn("s1, s2", texto)
 
     def test_sem_acuracia_pula_o_classificador(self):
         self._gravar_so_ponto_8()
@@ -193,6 +232,50 @@ class TestSuspeitas(Base):
         self.assertEqual(codigo, 0, texto)
         self.assertIn("_r77", texto)
         self.assertIn("sem segmento", texto)
+
+    def test_aviso_so_remove_com_evidencia(self):
+        self._conjunto()
+        _trocar_rotulo(self.raiz, "Z", "J")
+        codigo, texto = self.executar("suspeitas", "--raiz", str(self.raiz), "--max", "1")
+        self.assertEqual(codigo, 0, texto)
+        self.assertIn("só se remove com evidência no PNG de rótulo errado ou gesto falho, "
+                      "nunca só porque o classificador errou", texto)
+
+    def test_arquivar_move_registra_e_conta(self):
+        self._conjunto()
+        trocado = _trocar_rotulo(self.raiz, "Z", "J")
+        antes = len(sequencias.carregar_pasta(self.raiz))
+        codigo, texto = self.executar("suspeitas", "--raiz", str(self.raiz), "--arquivar", str(trocado),
+                                      "--motivo", "PNG mostra o zigue-zague gravado como J")
+        self.assertEqual(codigo, 0, texto)
+        self.assertFalse(trocado.exists())  # saiu do conjunto...
+        destino = self.raiz / "arquivadas" / "P01" / "J" / trocado.name
+        self.assertTrue(destino.exists())  # ...mas não foi apagado
+        self.assertEqual(len(sequencias.carregar_pasta(self.raiz)), antes - 1)
+        self.assertEqual(sequencias.contar_arquivadas(self.raiz), 1)
+        registro = [json.loads(l) for l in (self.raiz / "arquivadas" / "registro.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(registro), 1)
+        self.assertEqual(registro[0]["motivo"], "PNG mostra o zigue-zague gravado como J")
+        self.assertEqual(registro[0]["arquivo"], "P01/J/" + trocado.name)
+        self.assertIn("1 arquivada", texto)
+        # Uma segunda rodada de suspeitas informa o total já arquivado
+        codigo, texto = self.executar("suspeitas", "--raiz", str(self.raiz), "--max", "1")
+        self.assertIn("Arquivadas até agora: 1", texto)
+
+    def test_arquivar_exige_motivo_e_so_aceita_arquivos_de_proprio(self):
+        self._conjunto()
+        alvo = sorted((self.raiz / "proprio" / "P01" / "J").glob("*.npz"))[0]
+        fora = self.pasta / "fora.npz"
+        fora.write_bytes(b"x")
+        antes = sorted(self.raiz.rglob("*"))
+        for argv in (["--arquivar", str(alvo)],  # sem --motivo
+                     ["--arquivar", str(alvo), "--motivo", "  "],
+                     ["--arquivar", str(alvo), str(fora), "--motivo", "m"],  # um fora de proprio/ barra todos
+                     ["--arquivar", str(alvo.with_name("nao_existe.npz")), "--motivo", "m"]):
+            with self.subTest(argv):
+                codigo, texto = self.executar("suspeitas", "--raiz", str(self.raiz), *argv)
+                self.assertNotEqual(codigo, 0, texto)
+        self.assertEqual(sorted(self.raiz.rglob("*")), antes)  # nada se moveu
 
     def test_sem_dados_mensagem_clara_e_nao_cria_pasta(self):
         codigo, texto = self.executar("suspeitas", "--raiz", str(self.raiz))

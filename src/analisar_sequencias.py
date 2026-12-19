@@ -3,12 +3,16 @@
 Uso (a partir da raiz do projeto):
   python src/analisar_sequencias.py pontos [--raiz PASTA] [--saida ranking.json]
                                            [--modelo logistica|floresta] [--sem-acuracia]
+                                           [--sessao-teste SESSAO]
   python src/analisar_sequencias.py suspeitas [--raiz PASTA] [--max 10] [--limiar 2.5]
+  python src/analisar_sequencias.py suspeitas --arquivar ARQUIVO.npz [...] --motivo "evidência no PNG"
   python src/analisar_sequencias.py pose [--raiz PASTA] [--modelos models/] [--saida pose.json]
 
-  pontos     ranking dos 21 pontos por energia de movimento e por acurácia de cada ponto isolado
+  pontos     ranking dos 21 pontos por energia de movimento e por acurácia de cada ponto isolado;
+             `--sessao-teste` deixa uma sessão fora do ranking, para o teste final do avaliador
   suspeitas  traços distantes da mediana da classe ou errados na validação cruzada, com PNG em
-             <raiz>/suspeitas/ (pasta dentro de data/sequencias, ignorada pelo git)
+             <raiz>/suspeitas/ (pasta dentro de data/sequencias, ignorada pelo git);
+             `--arquivar` move (nunca apaga) repetições para <raiz>/arquivadas/ e registra o motivo
   pose       letra estática que o MLP vê na primeira e na última pose de cada traço
 
 Lê só `data/sequencias/proprio/` (ou a pasta de `--raiz`). Nunca altera os arquivos
@@ -16,7 +20,9 @@ brutos: a escolha dos pontos é decisão do preparo (configuração), não do da
 Sem gravações, explica o que falta e termina sem erro de execução.
 """
 import argparse
+import datetime
 import json
+import shutil
 import sys
 from collections import Counter, namedtuple
 from pathlib import Path
@@ -117,8 +123,16 @@ def _formatar(valor):
     return "-" if valor is None else f"{valor:.3f}"
 
 
-def comando_pontos(raiz, saida=None, modelo="logistica", com_acuracia=True):
-    """Imprime o ranking dos pontos; devolve o código de saída (0 ok, 1 sem dados)."""
+def _sessoes_de(itens):
+    return sorted({meta["sessao"] for _, _, _, meta in itens})
+
+
+def comando_pontos(raiz, saida=None, modelo="logistica", com_acuracia=True, sessao_teste=None):
+    """Imprime o ranking dos pontos; devolve o código de saída (0 ok, 1 sem dados).
+
+    `sessao_teste`: sessão deixada de fora do ranking (e da acurácia isolada), para o avaliador
+    usá-la depois como teste final que não influenciou a escolha dos pontos.
+    """
     try:
         itens = sequencias.carregar_pasta(raiz)
     except ValueError as erro:
@@ -128,6 +142,16 @@ def comando_pontos(raiz, saida=None, modelo="logistica", com_acuracia=True):
         print(f"Nenhuma sequência em {Path(raiz) / 'proprio'}. "
               "Grave com `python src/coletar_sequencias.py` e rode de novo.")
         return 1
+    if sessao_teste is not None:
+        sessoes = _sessoes_de(itens)
+        if len(sessoes) < 2:
+            print("A sessão de teste separada exige mais de uma sessão (meta.sessao) nas gravações.")
+            return 1
+        if sessao_teste not in sessoes:
+            print(f"A sessão {sessao_teste!r} não existe nas gravações (há: {', '.join(sessoes)}).")
+            return 1
+        itens = [i for i in itens if i[3]["sessao"] != sessao_teste]
+        print(f"Sessão {sessao_teste} reservada para o teste final: fora do ranking.")
     ranking = energia_por_ponto(itens)
     if not ranking:
         print("Só há sequências de NENHUM, ou sem mão suficiente: grave J e Z para ranquear os pontos.")
@@ -137,7 +161,10 @@ def comando_pontos(raiz, saida=None, modelo="logistica", com_acuracia=True):
     contagem = {}
     for _, _, _, meta in itens:
         contagem[meta["sinal"]] = contagem.get(meta["sinal"], 0) + 1
-    avisos = []
+    # Os pontos escolhidos por este ranking são avaliados depois nos mesmos dados
+    avisos = ["configuração escolhida nos mesmos dados: resultado otimista"
+              + (" (a sessão reservada fica de fora, mas o ranking ainda vem da validação nas outras)."
+                 if sessao_teste is not None else ".")]
     if ROTULO_NEGATIVO not in contagem:
         avisos.append(f"sem {ROTULO_NEGATIVO}: sem contraste, ordem só pela energia dos traços.")
     sinalizadores = {meta["sinalizador"] for _, _, _, meta in itens}
@@ -163,6 +190,7 @@ def comando_pontos(raiz, saida=None, modelo="logistica", com_acuracia=True):
         Path(saida).parent.mkdir(parents=True, exist_ok=True)
         Path(saida).write_text(
             json.dumps({"repeticoes": contagem, "sinalizadores": sorted(sinalizadores),
+                        "sessao_reservada": sessao_teste,
                         "avisos": avisos, "ranking": ranking}, ensure_ascii=False, indent=2),
             encoding="utf-8")
         print(f"Ranking salvo em {saida}")
@@ -268,6 +296,64 @@ def _desenhar_suspeito(destino, traco, mediana, indices, titulo):
         plt.close(fig)
 
 
+AVISO_REMOCAO = ("Aviso: só se remove com evidência no PNG de rótulo errado ou gesto falho, "
+                 "nunca só porque o classificador errou (tirar os erros do conjunto esconde a dificuldade "
+                 "real e deixa a avaliação otimista).")
+
+
+def arquivar(raiz, caminhos, motivo, agora=None):
+    """Move repetições de `proprio/` para `arquivadas/` (nunca apaga) e registra o motivo.
+
+    Devolve quantas foram movidas. Valida tudo antes de mover: um caminho inválido (fora de
+    `proprio/`, inexistente, que não é .npz ou já arquivado) cancela o lote inteiro com ValueError.
+    O registro (`arquivadas/registro.jsonl`) guarda arquivo, motivo e data: quantas saíram e por quê.
+    """
+    if not str(motivo or "").strip():
+        raise ValueError("--arquivar exige --motivo: descreva a evidência vista no PNG.")
+    raiz = Path(raiz)
+    base = (raiz / "proprio").resolve()
+    destino_base = raiz / sequencias.PASTA_ARQUIVADAS
+    lote = []
+    for texto in caminhos:
+        origem = Path(texto)
+        if not origem.is_absolute() and not origem.exists():
+            origem = raiz / "proprio" / origem
+        origem = origem.resolve()
+        if base not in origem.parents or origem.suffix != ".npz" or not origem.is_file():
+            raise ValueError(f"{texto}: não é uma repetição .npz dentro de {base}.")
+        relativo = origem.relative_to(base)
+        if len(relativo.parts) != 3:
+            raise ValueError(f"{texto}: esperado proprio/<sinalizador>/<sinal>/<arquivo>.npz.")
+        destino = destino_base / relativo
+        if destino.exists():
+            raise ValueError(f"{texto}: já existe uma repetição arquivada com este nome.")
+        lote.append((origem, destino, relativo))
+    if not lote:
+        raise ValueError("Nenhum arquivo para arquivar.")
+    quando = (agora or datetime.datetime.now()).isoformat(timespec="seconds")
+    destino_base.mkdir(parents=True, exist_ok=True)
+    with open(destino_base / "registro.jsonl", "a", encoding="utf-8") as registro:
+        for origem, destino, relativo in lote:
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(origem), str(destino))
+            registro.write(json.dumps({"arquivo": relativo.as_posix(), "motivo": motivo.strip(),
+                                       "data_hora": quando}, ensure_ascii=False) + "\n")
+    return len(lote)
+
+
+def comando_arquivar(raiz, caminhos, motivo):
+    """Arquiva as repetições indicadas; devolve o código de saída (0 ok, 1 recusado)."""
+    try:
+        n = arquivar(raiz, caminhos, motivo)
+    except ValueError as erro:
+        print(f"Erro: {erro}")
+        return 1
+    total = sequencias.contar_arquivadas(raiz)
+    print(f"{n} arquivada(s) em {Path(raiz) / sequencias.PASTA_ARQUIVADAS} (total arquivadas: {total}). "
+          "Nada foi apagado: para desfazer, mova o arquivo de volta para proprio/.")
+    return 0
+
+
 def comando_suspeitas(raiz, pontos=prep.PONTOS_RASTREADOS, modelo="logistica", limiar=LIMIAR_DISTANCIA,
                       maximo=MAX_SUSPEITOS, saida=None):
     """Lista os traços suspeitos e grava PNG dos `maximo` primeiros em `raiz/suspeitas/`."""
@@ -313,6 +399,11 @@ def comando_suspeitas(raiz, pontos=prep.PONTOS_RASTREADOS, modelo="logistica", l
             print(f"  {Path(caminho).parent.parent.name} {Path(caminho).parent.name} {Path(caminho).stem}: {motivo}")
     if not lista and not descartados:
         print("Nenhum traço suspeito. Isso não prova que as gravações estão boas: o limiar não foi calibrado.")
+    else:
+        print(AVISO_REMOCAO)
+    arquivadas = sequencias.contar_arquivadas(raiz)
+    if arquivadas:
+        print(f"Arquivadas até agora: {arquivadas} (em {destino.parent / sequencias.PASTA_ARQUIVADAS}).")
     if saida:
         Path(saida).parent.mkdir(parents=True, exist_ok=True)
         Path(saida).write_text(json.dumps(
@@ -437,6 +528,8 @@ def montar_parser():
     p.add_argument("--modelo", choices=("logistica", "floresta"), default="logistica",
                    help="classificador da acurácia isolada (padrão: %(default)s)")
     p.add_argument("--sem-acuracia", action="store_true", help="só a energia (mais rápido)")
+    p.add_argument("--sessao-teste", metavar="SESSAO",
+                   help="deixa esta sessão fora do ranking, para o teste final do avaliador")
 
     s = sub.add_parser("suspeitas", help="traços distantes da mediana ou errados na validação cruzada")
     s.add_argument("--raiz", default=str(sequencias.RAIZ_PADRAO), help="pasta das sequências")
@@ -445,6 +538,9 @@ def montar_parser():
     s.add_argument("--limiar", type=float, default=LIMIAR_DISTANCIA, help="razão de distância (padrão: %(default)s)")
     s.add_argument("--max", type=int, default=MAX_SUSPEITOS, help="quantos PNG gerar (padrão: %(default)s)")
     s.add_argument("--saida", help="grava a lista em JSON")
+    s.add_argument("--arquivar", nargs="+", metavar="ARQUIVO",
+                   help="move estas repetições (.npz) para arquivadas/, sem apagar; exige --motivo")
+    s.add_argument("--motivo", help="evidência vista no PNG (rótulo errado ou gesto falho)")
 
     q = sub.add_parser("pose", help="letra estática da pose inicial e final de cada traço")
     q.add_argument("--raiz", default=str(sequencias.RAIZ_PADRAO), help="pasta das sequências")
@@ -458,7 +554,9 @@ def main(argv=None):
     parser = montar_parser()
     args = parser.parse_args(argv)
     if args.comando == "pontos":
-        return comando_pontos(args.raiz, args.saida, args.modelo, not args.sem_acuracia)
+        return comando_pontos(args.raiz, args.saida, args.modelo, not args.sem_acuracia, args.sessao_teste)
+    if args.comando == "suspeitas" and args.arquivar:
+        return comando_arquivar(args.raiz, args.arquivar, args.motivo)
     try:
         indices = prep.validar_pontos(args.pontos.split(","))
     except ValueError as erro:
