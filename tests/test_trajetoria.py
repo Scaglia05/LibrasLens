@@ -143,6 +143,57 @@ class TestDirecao(unittest.TestCase):
         np.testing.assert_array_equal(v, 0.0)
 
 
+class TestDirecaoAmortecida(unittest.TestCase):
+    """Parado, a direção seria a de um ruído de módulo 1: é amortecida pela velocidade."""
+
+    def vet(self, desloc, n):
+        t = tempos(n, 30)
+        return trajetoria.vetores(para_landmarks(mao_em_pixels(desloc), 640, 480), t, 640, 480, [8])
+
+    def test_ruido_com_mao_parada_da_direcao_perto_de_zero(self):
+        n = 300
+        for semente in range(5):
+            # Tremor de 0,3 px (0,003 da régua de 100 px) em cada coordenada
+            ruido = np.random.default_rng(semente).normal(0, 0.3, size=(n, 2))
+            v = self.vet(ruido, n)
+            direcao = np.hypot(v[1:, 0, C["sen"]], v[1:, 0, C["cos"]])
+            self.assertLess(direcao.mean(), 0.25, f"semente {semente}")
+            self.assertLess(np.abs(v[2:, 0, C["dtheta"]]).mean(), 0.3, f"semente {semente}")
+
+    def test_sem_amortecimento_o_ruido_teria_modulo_um(self):
+        # Controle: a velocidade do mesmo ruído é pequena, mas o módulo bruto seria 1
+        n = 300
+        ruido = np.random.default_rng(0).normal(0, 0.3, size=(n, 2))
+        v = self.vet(ruido, n)
+        self.assertLess(v[1:, 0, C["velocidade"]].mean(), trajetoria.V0_DIRECAO)
+
+    def test_movimento_real_mantem_modulo_um(self):
+        # 2 escalas/s em linha reta, e uma curva a 3 escalas/s: direção cheia
+        n = 40
+        t = tempos(n, 30) / 1000.0
+        reta = np.stack([2.0 * ESCALA_PX * t, np.zeros(n)], axis=1)
+        v = self.vet(reta, n)
+        np.testing.assert_allclose(np.hypot(v[1:, 0, C["sen"]], v[1:, 0, C["cos"]]), 1.0, atol=1e-9)
+        curva_rapida = 3.0 * ESCALA_PX * np.stack([np.cos(t * 4), np.sin(t * 4)], axis=1) / 4
+        v = self.vet(curva_rapida, n)
+        modulo = np.hypot(v[1:, 0, C["sen"]], v[1:, 0, C["cos"]])
+        self.assertGreater(modulo.min(), 0.99)
+        self.assertGreater(np.abs(v[2:, 0, C["dtheta"]]).max(), 0.05)
+
+    def test_amortecimento_e_proporcional_a_velocidade(self):
+        # Metade de V0: direção com módulo 0,5; o dobro de V0: módulo 1
+        n = 20
+        t = tempos(n, 30) / 1000.0
+        for fator, esperado in ((0.5, 0.5), (2.0, 1.0)):
+            reta = np.stack([fator * trajetoria.V0_DIRECAO * ESCALA_PX * t, np.zeros(n)], axis=1)
+            v = self.vet(reta, n)
+            np.testing.assert_allclose(v[1:, 0, C["cos"]], esperado, atol=1e-9)
+
+    def test_v0_esta_marcado_como_nao_calibrado(self):
+        fonte = (RAIZ / "src" / "trajetoria.py").read_text(encoding="utf-8")
+        self.assertIn("NAO_CALIBRADO", fonte.split("V0_DIRECAO =")[0].rsplit("\n\n", 1)[-1])
+
+
 class TestBuracos(unittest.TestCase):
     def serie(self, ausentes):
         n = 20

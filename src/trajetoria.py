@@ -32,6 +32,12 @@ _ESCALA_MIN = 1e-9
 # Deslocamento por quadro, em escalas, abaixo do qual a direção é indefinida (mão parada)
 _DESLOCAMENTO_MIN = 1e-6
 
+# Velocidade (escalas da mão por segundo) a partir da qual a direção vale por inteiro. Abaixo,
+# sen, cos e dtheta são multiplicados por velocidade / V0_DIRECAO: com a mão quase parada, o
+# deslocamento é tremor e sua direção é aleatória, mas teria módulo 1 e viraria sinal para o modelo.
+# NAO_CALIBRADO: 1,0 (metade da velocidade de um gesto lento de J ou Z; palpite, nunca medido).
+V0_DIRECAO = 1.0
+
 
 def _preencher_buracos(valores, t_ms, max_buraco):
     """Interpola buracos NaN curtos (<= max_buraco quadros) entre dois quadros válidos.
@@ -76,10 +82,13 @@ def vetores(pontos, t_ms, largura, altura, indices):
       dx, dy      deslocamento p(t) - p(t-1), em escalas da mão (unidade por quadro,
                   então depende do intervalo entre quadros; veja `reamostrar`);
       velocidade  |deslocamento| / dt, em escalas da mão por segundo (dt real);
-      sen, cos    direção do deslocamento (0, 0 se parado). Seno e cosseno em vez do
-                  ângulo para não ter salto de 180 para -180 graus;
+      sen, cos    direção do deslocamento (0, 0 se parado), multiplicada por
+                  min(1, velocidade / V0_DIRECAO): mão quase parada não gera direção
+                  aleatória de módulo 1. Seno e cosseno em vez do ângulo para não ter
+                  salto de 180 para -180 graus;
       dtheta      giro entre a direção anterior e a atual, em radianos, em (-pi, pi]
-                  (0 se uma das duas é indefinida).
+                  (0 se uma das duas é indefinida), com o mesmo amortecimento (o menor
+                  dos pesos das duas direções).
     O primeiro quadro tem tudo zero (sem anterior). Quadros sem mão, ou cujo anterior
     não existe, saem NaN; buracos curtos são interpolados antes (MAX_BURACO_QUADROS).
     """
@@ -128,6 +137,8 @@ def vetores(pontos, t_ms, largura, altura, indices):
         np.nan,
         np.where((norma > _DESLOCAMENTO_MIN)[..., None], desloc / np.maximum(norma, _DESLOCAMENTO_MIN)[..., None], 0.0),
     )
+    # Peso da direção em [0, 1]: velocidade / V0 (NaN continua NaN)
+    peso = np.minimum(1.0, velocidade / V0_DIRECAO)
     giro = np.zeros_like(norma)
     # Ângulo com sinal entre duas direções pelo produto vetorial e escalar: sem salto em ±180
     ant, atual = unit[:-1], unit[1:]
@@ -135,6 +146,10 @@ def vetores(pontos, t_ms, largura, altura, indices):
     ponto = ant[..., 0] * atual[..., 0] + ant[..., 1] * atual[..., 1]
     giro[1:] = np.arctan2(cruz, ponto)  # (0, 0) -> 0: direção indefinida não gira; NaN propaga
     giro[0] = np.where(np.isnan(norma[0]), np.nan, 0.0)
+
+    # O giro só vale se as duas direções (a anterior e a atual) valem: usa o menor dos pesos
+    giro[1:] *= np.minimum(peso[:-1], peso[1:])
+    unit = unit * peso[..., None]
 
     saida = np.stack(
         [desloc[..., 0], desloc[..., 1], velocidade, unit[..., 1], unit[..., 0], giro], axis=-1
