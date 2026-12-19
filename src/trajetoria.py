@@ -275,3 +275,41 @@ def qualidade(pontos, t_ms, largura=1, altura=1):
         motivos.append("sem movimento suficiente (mão parada ou só tremor)")
 
     return (not motivos), motivos
+
+
+def desenhar_traco(frame, xy, velocidades, v_max=None, espessura=3):
+    """Desenha no `frame` (BGR, no próprio array) o traço de um ponto e devolve o `frame`.
+
+    `xy` (N, 2) está em pixels desta imagem (quem chama converte as frações) e
+    `velocidades` (N,) é a velocidade em cada ponto. Cada segmento tem a cor da
+    velocidade de sua ponta, de azul (lento) a vermelho (rápido), e uma seta no fim
+    mostra a direção. Ponto NaN quebra a linha. Menos de 2 pontos: não faz nada.
+    O desenho é só para a janela exibida: nunca no quadro de onde saem os pontos.
+    """
+    import cv2  # dentro da função: o módulo segue só com NumPy para o preparo e os testes
+
+    xy = np.asarray(xy, dtype=np.float64)
+    v = np.asarray(velocidades, dtype=np.float64)
+    if xy.ndim != 2 or xy.shape[1] != 2 or v.shape != (len(xy),):
+        raise ValueError(f"xy deve ser (N, 2) e velocidades (N,); recebido {xy.shape} e {v.shape}.")
+    if len(xy) < 2:
+        return frame
+
+    if v_max is None:
+        v_max = np.nanmax(v) if np.isfinite(v).any() else 0.0
+    # Cor no espaço BGR: 0 = azul puro, 1 = vermelho puro
+    pos_ultimo = None
+    for i in range(1, len(xy)):
+        if np.isnan(xy[i - 1]).any() or np.isnan(xy[i]).any():
+            continue
+        f = 0.0 if not v_max or not np.isfinite(v[i]) else float(np.clip(v[i] / v_max, 0.0, 1.0))
+        cor = (int(round(255 * (1 - f))), 0, int(round(255 * f)))
+        # Coordenadas absurdas (mão perdida) são limitadas: o OpenCV recusa inteiros enormes
+        a = tuple(int(c) for c in np.clip(np.round(xy[i - 1]), -10000, 10000))
+        b = tuple(int(c) for c in np.clip(np.round(xy[i]), -10000, 10000))
+        cv2.line(frame, a, b, cor, espessura, cv2.LINE_AA)
+        pos_ultimo = (a, b, cor)
+    if pos_ultimo is not None:
+        a, b, cor = pos_ultimo
+        cv2.arrowedLine(frame, a, b, cor, espessura, cv2.LINE_AA, tipLength=0.5)
+    return frame
