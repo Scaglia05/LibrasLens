@@ -48,10 +48,15 @@ SEMENTE = 42
 ROTULO_NEGATIVO = "NENHUM"
 _DESVIO_MIN = 1e-8
 
-Recorte = namedtuple("Recorte", "caminho sinalizador sinal subtipo rep pontos t_ms largura altura completo")
+# `sessao` vem por último e com padrão: quem monta um Recorte à mão (testes) não precisa dela
+Recorte = namedtuple(
+    "Recorte", "caminho sinalizador sinal subtipo rep pontos t_ms largura altura completo sessao",
+    defaults=("sem_sessao",),
+)
 Conjunto = namedtuple(
     "Conjunto",
-    "X comprimento y classes caminhos sinais sinalizadores subtipos indices grade_hz descartes",
+    "X comprimento y classes caminhos sinais sinalizadores subtipos indices grade_hz descartes sessoes",
+    defaults=(None,),
 )
 
 
@@ -93,8 +98,11 @@ def _recortar_um(pontos, t_ms, inicio, fim):
 def recortar(itens):
     """Recorta o gesto de cada repetição. Devolve (recortes, descartes [(caminho, motivo)]).
 
-    J e Z: o segmento mais longo (o gesto), e só se completo. NENHUM: todos os segmentos,
-    cada um um exemplo, porque o app só chama o reconhecedor quando o segmentador achou um.
+    Regra única de completude, a mesma para todas as classes: só entra segmento completo (a mão
+    não saiu e a gravação não acabou em movimento). J e Z: o segmento mais longo (o gesto), que
+    tem de ser completo. NENHUM: todos os segmentos completos, cada um um exemplo, porque o app
+    só chama o reconhecedor quando o segmentador achou um. Segmento incompleto de NENHUM é um
+    traço cortado: ensinaria "não é traço" a algo que pode ser um J pela metade.
     Sem segmento, a repetição não rende exemplo: o app nunca chegaria a classificá-la (para
     NENHUM isso é o resultado desejado do segmentador, e a contagem de descartes o mostra).
     """
@@ -107,10 +115,10 @@ def recortar(itens):
         negativo = meta["sinal"] == ROTULO_NEGATIVO
         if not negativo:
             segmentos = [max(segmentos, key=lambda s: s.t_fim_ms - s.t_inicio_ms)]
-            if not segmentos[0].completo:
+        for seg in segmentos:
+            if not seg.completo:
                 descartes.append((str(caminho), "traço incompleto: a mão saiu ou a gravação terminou em movimento"))
                 continue
-        for seg in segmentos:
             recorte = _recortar_um(pontos, t_ms, seg.inicio, seg.fim)
             if recorte is None:
                 descartes.append((str(caminho), f"recorte curto demais (menos de {MIN_QUADROS_RECORTE} quadros com mão)"))
@@ -118,6 +126,7 @@ def recortar(itens):
             recortes.append(Recorte(
                 str(caminho), meta["sinalizador"], meta["sinal"], meta.get("subtipo"), meta["rep"],
                 recorte[0], recorte[1], meta["largura"], meta["altura"], seg.completo,
+                meta["sessao"],
             ))
     return recortes, descartes
 
@@ -160,6 +169,7 @@ def montar(recortes, indices=PONTOS_RASTREADOS, grade_hz=GRADE_HZ,
         sinalizadores=np.array([r.sinalizador for r, _ in linhas], dtype=object),
         subtipos=np.array([r.subtipo for r, _ in linhas], dtype=object),
         indices=indices, grade_hz=float(grade_hz), descartes=descartes,
+        sessoes=np.array([r.sessao for r, _ in linhas], dtype=object),
     )
 
 

@@ -108,6 +108,38 @@ class TestMontagem(Base):
         self.assertEqual(len(c.y), 0)
         self.assertIn("incompleto", c.descartes[0][1])
 
+    def test_segmento_incompleto_de_nenhum_nao_entra(self):
+        # Mesma regra de completude de J e Z: gravação de NENHUM que acaba com a mão em
+        # movimento é um traço cortado, não um exemplo de "não é traço"
+        rng = np.random.default_rng(1)
+        pontos, t = sinteticos.gerar_repeticao("J", None, rng, ruido_px=0.0)
+        fim = int(np.argmax(np.nan_to_num(np.abs(np.diff(pontos[:, 9, 0]))) > 0)) + 12
+        meta = sinteticos.gerar_meta("NENHUM", "P01", 1, "solto")
+        sequencias.salvar(pontos[:fim], t[:fim], meta, self.raiz)
+        c = prep.preparar(self.raiz)
+        self.assertEqual(len(c.y), 0)
+        self.assertEqual(len(c.descartes), 1)
+        self.assertIn("incompleto", c.descartes[0][1])
+
+    def test_nenhum_completo_continua_entrando_e_o_incompleto_sai_so_ele(self):
+        # Duas rajadas na mesma gravação de NENHUM: a primeira completa, a segunda cortada no fim
+        rng = np.random.default_rng(2)
+        p1, t1 = sinteticos.gerar_repeticao("J", None, rng, ruido_px=0.0)
+        cortada = int(np.argmax(np.nan_to_num(np.abs(np.diff(p1[:, 9, 0]))) > 0)) + 12
+        pontos = np.concatenate([p1, p1[:cortada]])
+        t = np.concatenate([t1, t1[:cortada] + t1[-1] + 34 - t1[0]])
+        sequencias.salvar(pontos, t, sinteticos.gerar_meta("NENHUM", "P01", 1, "solto"), self.raiz)
+        c = prep.preparar(self.raiz)
+        self.assertEqual(len(c.y), 1)
+        self.assertEqual(len(c.descartes), 1)
+        self.assertIn("incompleto", c.descartes[0][1])
+
+    def test_conjunto_guarda_a_sessao_de_cada_recorte(self):
+        self.gerar(sinalizadores=("P01",), reps=2, reps_nenhum=2)
+        c = prep.preparar(self.raiz)
+        self.assertEqual(set(c.sessoes), {"sintetica"})
+        self.assertEqual(len(c.sessoes), len(c.y))
+
     def test_buraco_de_200_ms_aprovado_na_qualidade_nao_deixa_nan_no_preparo(self):
         # A qualidade aceita buraco de até 200 ms (5 quadros a 30 Hz), mais que os 3 quadros
         # que `vetores` interpola. Quem cobre a diferença é o preparo, que interpola os buracos
