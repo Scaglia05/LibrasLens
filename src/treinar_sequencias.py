@@ -24,6 +24,7 @@ Uso: python src/treinar_sequencias.py [--raiz PASTA] [--pontos 8,20,0] [--modelo
 import argparse
 import datetime
 import json
+import pickle
 import re
 import sys
 from collections import namedtuple
@@ -148,6 +149,9 @@ def mais_recente_seq(destino=DIR_MODELOS_SEQ):
 def carregar_modelo_seq(pasta):
     """Lê uma pasta de `salvar`. Levanta OSError/ValueError se o conteúdo está ilegível ou incompatível.
 
+    Arquivo vazio, truncado ou de outro tipo, e config ou meta sem uma chave esperada, viram
+    ValueError com o nome do arquivo: quem chama (o app, o medidor) trata um só tipo de erro.
+
     Em `avisos` vão as diferenças que não impedem o uso, mas tornam o resultado suspeito:
     constante do segmentador mudada desde o treino (o app recortaria diferente do treino) e
     versão do scikit-learn diferente (o pickle pode se comportar diferente).
@@ -161,22 +165,39 @@ def carregar_modelo_seq(pasta):
         classes = json.loads((pasta / "classes.json").read_text(encoding="utf-8"))
     except json.JSONDecodeError as erro:
         raise ValueError(f"Modelo de sequências ilegível em {pasta}: {erro}") from erro
+    # Um JSON válido de outro formato (lista, número) passaria daqui e quebraria em `.get`
+    for nome, conteudo, tipo in (("config.json", config, dict), ("meta.json", meta, dict),
+                                 ("classes.json", classes, list)):
+        if not isinstance(conteudo, tipo):
+            raise ValueError(f"Modelo de sequências ilegível em {pasta}: {nome} não tem o formato esperado.")
     if meta.get("versao") != VERSAO:
         raise ValueError(f"Versão de modelo de sequências {meta.get('versao')!r} não suportada (esperada {VERSAO}).")
-    clf = joblib.load(pasta / "modelo.joblib")
+    try:
+        clf = joblib.load(pasta / "modelo.joblib")
+    except (EOFError, pickle.UnpicklingError, AttributeError, ImportError, IndexError, KeyError) as erro:
+        # Arquivo vazio (EOFError), truncado ou que não é joblib; ou pickle de uma classe que sumiu
+        raise ValueError(f"Modelo de sequências ilegível em {pasta}: modelo.joblib vazio, corrompido ou "
+                         f"de outra versão ({type(erro).__name__}).") from erro
     avisos = []
     antes = config.get("segmentador", {})
+    if not isinstance(antes, dict):
+        raise ValueError(f"Modelo de sequências ilegível em {pasta}: config.json sem as constantes do segmentador.")
     for nome, atual in _constantes_atuais().items():
         if antes.get(nome) != atual:
             avisos.append(f"{nome} era {antes.get(nome)!r} no treino e agora é {atual!r}: o recorte ao vivo "
                           "difere do treino; treine de novo.")
     if meta.get("versao_sklearn") != sklearn.__version__:
         avisos.append(f"treinado com scikit-learn {meta.get('versao_sklearn')} e aberto com {sklearn.__version__}.")
-    return ModeloSeq(
-        clf=clf, classes=list(classes), pontos=prep.validar_pontos(config["pontos"]),
-        grade_hz=float(config["grade_hz"]), comprimento=int(config["comprimento"]),
-        suavizacao=int(config["suavizacao"]), config=config, meta=meta, avisos=avisos, pasta=pasta,
-    )
+    try:
+        return ModeloSeq(
+            clf=clf, classes=list(classes), pontos=prep.validar_pontos(config["pontos"]),
+            grade_hz=float(config["grade_hz"]), comprimento=int(config["comprimento"]),
+            suavizacao=int(config["suavizacao"]), config=config, meta=meta, avisos=avisos, pasta=pasta,
+        )
+    except KeyError as erro:
+        raise ValueError(f"Modelo de sequências ilegível em {pasta}: config.json sem a chave {erro}.") from erro
+    except TypeError as erro:
+        raise ValueError(f"Modelo de sequências ilegível em {pasta}: config.json com valor inválido ({erro}).") from erro
 
 
 def montar_parser():

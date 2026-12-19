@@ -113,6 +113,29 @@ class TestLinhaDeComando(unittest.TestCase):
         self.assertIn("ONNX", saida)
         self.assertIn("NAO_CALIBRADO", saida)
 
+    def test_modelo_dinamico_corrompido_nao_gera_traceback(self):
+        import json
+        import tempfile
+
+        import joblib
+        import treinar_sequencias as tre
+
+        with tempfile.TemporaryDirectory() as temp:
+            for nome, joblib_vazio in (("vazio", True), ("config_incompleta", False)):
+                pasta = Path(temp) / nome
+                pasta.mkdir()
+                (pasta / "meta.json").write_text(json.dumps({"versao": tre.VERSAO}), encoding="utf-8")
+                (pasta / "classes.json").write_text('["J", "Z", "NENHUM"]', encoding="utf-8")
+                (pasta / "config.json").write_text("{}", encoding="utf-8")
+                if joblib_vazio:
+                    (pasta / "modelo.joblib").write_bytes(b"")
+                else:
+                    joblib.dump({"qualquer": 1}, pasta / "modelo.joblib")
+                codigo, saida = executar("--n", "5", "--pular", "hands", "estatico", "--modelo-seq", str(pasta))
+                self.assertEqual(codigo, 0, saida)
+                self.assertIn("não medido", saida, nome)
+                self.assertNotIn("Traceback", saida, nome)
+
     def test_n_invalido(self):
         codigo, _ = executar("--n", "0")
         self.assertEqual(codigo, 2)

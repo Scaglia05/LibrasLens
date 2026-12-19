@@ -2,6 +2,7 @@ import contextlib
 import datetime
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -135,6 +136,47 @@ class TestRecusas(Base):
         conjunto = prep.preparar(self.raiz)
         with self.assertRaises(ValueError):
             tre.treinar(conjunto, modelo="xyz")
+
+
+class TestModeloCorrompido(Base):
+    """Pasta de modelo quebrada vira ValueError com mensagem, nunca EOFError, KeyError ou AttributeError."""
+
+    def setUp(self):
+        super().setUp()
+        self.gerar()
+        conjunto = prep.preparar(self.raiz)
+        self.modelo_pasta = tre.salvar(tre.treinar(conjunto), conjunto, self.destino)
+
+    def test_joblib_vazio(self):
+        (self.modelo_pasta / "modelo.joblib").write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "modelo.joblib"):
+            tre.carregar_modelo_seq(self.modelo_pasta)
+
+    def test_joblib_com_lixo(self):
+        (self.modelo_pasta / "modelo.joblib").write_bytes(b"isto nao e um pickle")
+        with self.assertRaisesRegex(ValueError, "modelo.joblib"):
+            tre.carregar_modelo_seq(self.modelo_pasta)
+
+    def test_config_sem_chave_obrigatoria(self):
+        arquivo = self.modelo_pasta / "config.json"
+        config = json.loads(arquivo.read_text(encoding="utf-8"))
+        del config["comprimento"]
+        arquivo.write_text(json.dumps(config), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "comprimento"):
+            tre.carregar_modelo_seq(self.modelo_pasta)
+
+    def test_json_com_tipo_errado(self):
+        # Lista no lugar de objeto: `.get` levantaria AttributeError
+        for nome in ("config.json", "meta.json"):
+            with self.subTest(nome):
+                pasta = self.destino / ("copia-" + nome)
+                shutil.copytree(self.modelo_pasta, pasta)
+                (pasta / nome).write_text("[1, 2, 3]", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, nome):
+                    tre.carregar_modelo_seq(pasta)
+
+    def test_modelo_integro_continua_carregando(self):
+        self.assertEqual(tre.carregar_modelo_seq(self.modelo_pasta).avisos, [])
 
 
 class TestMaisRecente(Base):
