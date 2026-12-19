@@ -3,6 +3,7 @@
   python src/sinais.py adicionar OBRIGADO "Obrigado"
   python src/sinais.py listar
   python src/sinais.py remover OBRIGADO
+  python src/sinais.py conferir OBRIGADO
 
 O alfabeto e os comandos (src/vocabulario.json) nunca são alterados aqui.
 """
@@ -12,7 +13,9 @@ import sys
 from pathlib import Path
 
 import vocabulario
+from preprocessar import carregar_blocos, dividir
 from sessao import DIR_SESSOES
+from treinar import CORTE_CONFUSAO
 
 LEGADO = Path(__file__).resolve().parent.parent / "data" / "pontos" / "dados_libras.csv"
 
@@ -48,11 +51,71 @@ def remover(rotulo, personalizado=None, legado=LEGADO, pasta_sessoes=DIR_SESSOES
     vocabulario.remover(rotulo, personalizado)
 
 
+def medir_confusao(rotulo, blocos):
+    """Quanto das amostras de validação do rótulo um 1-vizinho põe em outra classe.
+
+    Usa o mesmo corte do preparo (`dividir`), então mede em quadros que o
+    treino nunca viu. É um teste barato, antes de treinar a rede: se o 1-NN
+    já confunde o par, a rede também tende a confundir.
+    Devolve {"taxa", "classe", "validacao", "para": {classe: taxa}, "de": {classe: taxa}}.
+    """
+    # Importado aqui: adicionar, listar e remover não precisam do scikit-learn
+    from sklearn.neighbors import KNeighborsClassifier
+
+    dados, classes, _ = dividir(blocos)
+    if rotulo not in classes:
+        raise ValueError(f"{rotulo} não tem gravações estáticas para conferir.")
+    if len(classes) < 2:
+        raise ValueError("Conferir exige ao menos duas classes gravadas.")
+    modelo = KNeighborsClassifier(n_neighbors=1).fit(dados["X_train"], dados["y_train"])
+    previsto = modelo.predict(dados["X_val"])
+    real = dados["y_val"]
+    i = classes.index(rotulo)
+
+    def taxas(mascara, alvo):
+        """Fração por classe de `alvo` entre as amostras da máscara, só das diferentes de i."""
+        total = int(mascara.sum())
+        return {
+            classes[c]: float((alvo[mascara] == c).sum() / total)
+            for c in range(len(classes)) if c != i and (alvo[mascara] == c).any()
+        }
+
+    # "para": o rótulo previsto como outra classe; "de": outras classes previstas como o rótulo
+    para = taxas(real == i, previsto)
+    de = {}
+    for c in range(len(classes)):
+        if c != i and (real == c).any():
+            fracao = float(((real == c) & (previsto == i)).sum() / (real == c).sum())
+            if fracao > 0:
+                de[classes[c]] = fracao
+    pior = max(para, key=para.get, default=None)
+    return {
+        "taxa": float(sum(para.values())), "classe": pior,
+        "validacao": int((real == i).sum()), "para": para, "de": de,
+    }
+
+
+def linhas_confusao(rotulo, medida, corte=CORTE_CONFUSAO):
+    """Texto do resultado de `medir_confusao`, com o aviso da limitação."""
+    linhas = [f"{rotulo}: {medida['taxa']:.1%} de {medida['validacao']} amostras de validação caem em outra classe."]
+    if medida["classe"] is not None and medida["taxa"] > corte:
+        linhas.append(
+            f"  ATENÇÃO: mais confundido com {medida['classe']} ({medida['para'][medida['classe']]:.1%})."
+        )
+    elif medida["taxa"] <= corte:
+        linhas.append("  Sem confusão acima de 1% com as demais classes gravadas.")
+    for classe, fracao in sorted(medida["de"].items(), key=lambda p: -p[1]):
+        if fracao > corte:
+            linhas.append(f"  ATENÇÃO: {classe} é previsto como {rotulo} em {fracao:.1%} das suas amostras.")
+    linhas.append("  Limitação: a validação vem da mesma pessoa e sessão; só gravações de mais pessoas medem a confusão real.")
+    return linhas
+
+
 def linhas_listagem(vocab):
     """Linhas de texto da tabela de sinais, marcando os de movimento."""
     linhas = []
     for rotulo, item in vocab.items():
-        nota = "" if item["modo"] == "estatico" else "  (movimento: registrado, ainda não reconhecido)"
+        nota = "" if item["modo"] == "estatico" else "  (movimento: aguardando modelo de sequências)"
         linhas.append(f"{rotulo:<14}{item['tipo']:<9}{item['texto']}{nota}")
     return linhas
 
@@ -65,6 +128,8 @@ def ler_argumentos(argv=None):
     add.add_argument("texto", help="palavra ou frase falada")
     add.add_argument("--modo", choices=vocabulario.MODOS, default="estatico")
     sub.add_parser("listar", help="mostra o alfabeto e os sinais personalizados")
+    conf = sub.add_parser("conferir", help="mede se o sinal se confunde com outro já gravado")
+    conf.add_argument("rotulo")
     rem = sub.add_parser("remover", help="remove um sinal personalizado sem gravações")
     rem.add_argument("rotulo")
     return parser.parse_args(argv)
@@ -81,6 +146,13 @@ def executar(args, personalizado=None, legado=LEGADO, pasta_sessoes=DIR_SESSOES,
             else:
                 saida("Próximo passo: grave-o junto de algumas letras na mesma sessão:")
                 saida(f"  python src/coletar.py --sinalizador P01 --rotulos {item['rotulo']},A,B")
+        elif args.comando == "conferir":
+            vocab = vocabulario.carregar(personalizado=personalizado)
+            if args.rotulo not in vocab:
+                raise ValueError(f"{args.rotulo} não está no vocabulário.")
+            medida = medir_confusao(args.rotulo, carregar_blocos(legado, pasta_sessoes))
+            for linha in linhas_confusao(args.rotulo, medida):
+                saida(linha)
         elif args.comando == "listar":
             for linha in linhas_listagem(vocabulario.carregar(personalizado=personalizado)):
                 saida(linha)

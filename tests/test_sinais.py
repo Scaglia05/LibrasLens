@@ -6,6 +6,10 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "src"))
 
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+
+import pontos  # noqa: E402
 import sinais  # noqa: E402
 import vocabulario  # noqa: E402
 
@@ -90,6 +94,86 @@ class TestSinais(unittest.TestCase):
         self.pers.write_text("{ nao e json", encoding="utf-8")
         self.assertEqual(self.rodar("listar"), 1)
         self.assertIn("pers.json", self.saidas[-1])
+
+
+def mao_base(semente):
+    """Mão aleatória (63 valores) que serve de centro de uma classe sintética."""
+    return np.random.default_rng(semente).random((21, 3)).flatten()
+
+
+def amostras(centro, n, ruido, semente):
+    return centro + np.random.default_rng(semente).normal(0, ruido, (n, 63))
+
+
+def csv_sintetico(caminho, classes):
+    """Legado falso: {rótulo: matriz (n, 63)} -> CSV com a coluna label."""
+    quadros = []
+    for rotulo, X in classes.items():
+        df = pd.DataFrame(X, columns=pontos.NOMES_COLUNAS)
+        df["label"] = rotulo
+        quadros.append(df)
+    pd.concat(quadros).to_csv(caminho, index=False)
+
+
+class TestConferir(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.pasta = Path(temp.name)
+        (self.pasta / "sessoes").mkdir()
+        self.legado = self.pasta / "legado.csv"
+        self.pers = self.pasta / "pers.json"
+        self.saidas = []
+
+    def conferir(self, rotulo):
+        args = sinais.ler_argumentos(["conferir", rotulo])
+        codigo = sinais.executar(args, self.pers, self.legado, self.pasta / "sessoes", self.saidas.append)
+        return codigo, "\n".join(self.saidas)
+
+    def test_par_confundido_e_apontado(self):
+        a = mao_base(1)
+        # B é A com um desvio bem menor que o ruído: as duas nuvens se sobrepõem
+        csv_sintetico(self.legado, {
+            "A": amostras(a, 500, 0.03, 10),
+            "B": amostras(a + 0.002, 500, 0.03, 11),
+            "C": amostras(mao_base(2), 500, 0.03, 12),
+        })
+        codigo, saida = self.conferir("B")
+        self.assertEqual(codigo, 0)
+        self.assertIn("mais confundido com A", saida)
+        self.assertIn("mesma pessoa e sessão", saida)
+        # Confusão entre classes distintas tem de ser a de A, não a de C
+        self.assertNotIn("com C", saida)
+
+    def test_classes_separadas_ficam_limpas(self):
+        csv_sintetico(self.legado, {
+            r: amostras(mao_base(i), 500, 0.03, 20 + i) for i, r in enumerate("ABC", start=1)
+        })
+        codigo, saida = self.conferir("B")
+        self.assertEqual(codigo, 0)
+        self.assertIn("Sem confusão acima de 1%", saida)
+        self.assertNotIn("ATENÇÃO", saida)
+
+    def test_usa_o_corte_do_preparo_e_mede_so_a_validacao(self):
+        csv_sintetico(self.legado, {
+            r: amostras(mao_base(i), 500, 0.03, 30 + i) for i, r in enumerate("AB", start=1)
+        })
+        # 500 quadros: validação de 60 (ver dividir_bloco), nunca o bloco inteiro
+        self.assertIn("de 60 amostras de validação", self.conferir("A")[1])
+
+    def test_rotulo_sem_gravacao_ou_inexistente_da_erro(self):
+        csv_sintetico(self.legado, {
+            r: amostras(mao_base(i), 500, 0.03, 40 + i) for i, r in enumerate("AB", start=1)
+        })
+        for rotulo in ("C", "NAOEXISTE"):
+            with self.subTest(rotulo):
+                self.saidas.clear()
+                self.assertEqual(self.conferir(rotulo)[0], 1)
+                self.assertIn("Erro:", self.saidas[-1])
+
+    def test_uma_classe_so_recusa(self):
+        csv_sintetico(self.legado, {"A": amostras(mao_base(1), 500, 0.03, 50)})
+        self.assertEqual(self.conferir("A")[0], 1)
 
 
 class TestFluxo(unittest.TestCase):
