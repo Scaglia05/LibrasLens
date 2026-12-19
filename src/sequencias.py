@@ -10,6 +10,7 @@ Tudo passa por `validar` na gravação e na leitura: uma sequência torta (tempo
 mão pela metade, imagem não espelhada) seria aprendida pelo modelo sem aviso, então é
 recusada na porta. Código só com NumPy.
 """
+import hashlib
 import json
 import numbers
 import re
@@ -199,10 +200,13 @@ def carregar_pasta(raiz=RAIZ_PADRAO):
 
     Lê só `proprio/`: outras pastas de `raiz` (como `suspeitas/`, com imagens) não são dados.
     Pasta inexistente ou vazia dá lista vazia (quem chama explica que faltam gravações).
-    Um arquivo inválido, ou guardado na pasta de outro sinalizador ou sinal, é recusado:
-    todos os problemas vêm juntos num só ValueError, para corrigir de uma vez.
+    Um arquivo inválido, guardado na pasta de outro sinalizador ou sinal, ou duplicado (mesmo
+    conteúdo de pontos e tempos que outro, mesmo com nome e meta diferentes) é recusado: todos
+    os problemas vêm juntos num só ValueError, para corrigir de uma vez. Duplicata cairia em
+    lados opostos da validação e inflaria a acurácia.
     """
     itens, problemas = [], []
+    vistos = {}  # hash do conteúdo -> primeiro caminho
     for caminho in sorted((Path(raiz) / "proprio").glob("*/*/*.npz")):
         try:
             pontos, t_ms, meta = carregar(caminho)
@@ -218,6 +222,13 @@ def carregar_pasta(raiz=RAIZ_PADRAO):
                 f"não confere com o meta ({meta['sinalizador']}/{meta['sinal']})."
             )
             continue
+        # Só o conteúdo (pontos e tempos): uma cópia com meta editado continua sendo a mesma gravação
+        assinatura = hashlib.sha256(pontos.tobytes() + t_ms.tobytes()).hexdigest()
+        if assinatura in vistos:
+            problemas.append(f"{caminho}: duplicado de {vistos[assinatura]} (mesmo conteúdo); "
+                             "remova ou arquive uma das cópias.")
+            continue
+        vistos[assinatura] = caminho
         itens.append((caminho, pontos, t_ms, meta))
     if problemas:
         raise ValueError("Arquivos recusados:\n  " + "\n  ".join(problemas))

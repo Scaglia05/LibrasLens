@@ -68,6 +68,35 @@ class TestCarregarPasta(Base):
         with self.assertRaises(ValueError):
             sequencias.carregar_pasta(self.raiz)
 
+    def test_copia_do_mesmo_arquivo_e_recusada_com_os_dois_nomes(self):
+        # Arquivo copiado com outro nome conta duas vezes e infla a validação (a cópia cairia no teste
+        # e o original no treino)
+        sinteticos.gerar_conjunto(self.raiz, sinalizadores=("P01",), reps=2, reps_nenhum=2, semente=1)
+        original = sorted((self.raiz / "proprio" / "P01" / "J").glob("*.npz"))[0]
+        copia = original.with_name("20260101-120059_r07.npz")
+        copia.write_bytes(original.read_bytes())
+        with self.assertRaises(ValueError) as ctx:
+            sequencias.carregar_pasta(self.raiz)
+        texto = str(ctx.exception)
+        self.assertIn("duplicad", texto)
+        self.assertIn(original.name, texto)
+        self.assertIn(copia.name, texto)
+
+    def test_mesmo_traco_com_outro_meta_tambem_e_duplicata(self):
+        sinteticos.gerar_conjunto(self.raiz, sinalizadores=("P01",), reps=2, reps_nenhum=2, semente=1)
+        original = sorted((self.raiz / "proprio" / "P01" / "J").glob("*.npz"))[0]
+        pontos, t_ms, meta = sequencias.carregar(original)
+        meta = dict(meta, rep=9, data_hora="2026-02-02T10:00:00")
+        meta.pop("fps_medio")
+        outra = sequencias.salvar(pontos, t_ms, meta, self.raiz)
+        with self.assertRaises(ValueError) as ctx:
+            sequencias.carregar_pasta(self.raiz)
+        self.assertIn(outra.name, str(ctx.exception))
+
+    def test_gravacoes_diferentes_nao_sao_duplicata(self):
+        sinteticos.gerar_conjunto(self.raiz, sinalizadores=("P01", "P02"), reps=3, reps_nenhum=4, semente=1)
+        self.assertEqual(len(sequencias.carregar_pasta(self.raiz)), 2 * (3 + 3 + 4))
+
 
 class TestEnergiaDosPontos(Base):
     def _gravar_so_ponto_8(self):
