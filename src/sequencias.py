@@ -24,6 +24,9 @@ from pontos import N_PONTOS
 VERSAO_FORMATO = 1
 LAYOUT = "mao21"
 RAIZ_PADRAO = Path(__file__).resolve().parent.parent / "data" / "sequencias"
+# Repetições tiradas do conjunto depois de revisão manual: movidas para cá (nunca apagadas) e
+# fora de `proprio/`, então `carregar_pasta` não as lê, mas a contagem fica registrada
+PASTA_ARQUIVADAS = "arquivadas"
 
 # NENHUM de traços: o que a mão fazia quando não era J nem Z
 SUBTIPOS_NENHUM = ("parada", "entrada_saida", "solto", "transicao")
@@ -184,6 +187,11 @@ def carregar(caminho):
     except ValueError as erro:
         raise ValueError(f"{caminho}: {erro}") from erro
     return pontos.astype(np.float32, copy=False), t_ms.astype(np.int64, copy=False), meta
+
+
+def contar_arquivadas(raiz=RAIZ_PADRAO):
+    """Quantas repetições foram tiradas do conjunto por revisão manual (`arquivadas/`, fora de `proprio/`)."""
+    return sum(1 for _ in (Path(raiz) / PASTA_ARQUIVADAS).rglob("*.npz"))
 
 
 def carregar_pasta(raiz=RAIZ_PADRAO):

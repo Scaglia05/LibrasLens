@@ -32,6 +32,13 @@ class Base(unittest.TestCase):
         kw.setdefault("semente", 5)
         return sinteticos.gerar_conjunto(self.raiz, **kw)
 
+    def em_duas_sessoes(self):
+        """Reescreve o meta.sessao dos arquivos, alternando s1 e s2 (todas as classes nas duas)."""
+        for i, arquivo in enumerate(sorted(self.raiz.rglob("*.npz"))):
+            pontos, t_ms, meta = sequencias.carregar(arquivo)
+            meta["sessao"] = "s1" if i % 2 == 0 else "s2"
+            np.savez(arquivo, pontos=pontos, t_ms=t_ms, meta=np.array(json.dumps(meta)))
+
     def executar(self, *argv):
         saida = io.StringIO()
         with contextlib.redirect_stdout(saida), contextlib.redirect_stderr(saida):
@@ -112,12 +119,14 @@ class TestAvaliacao(Base):
         # Se a validação vazasse repetições entre treino e teste, rótulo sem sentido ainda "acertaria"
         self.gerar(reps=15, reps_nenhum=30)
         c = prep.preparar(self.raiz)
-        rng = np.random.default_rng(0)
         reps = sorted(set(c.caminhos))
-        novo = dict(zip(reps, rng.permutation([c.y[list(c.caminhos).index(r)] for r in reps])))
-        y = np.array([novo[r] for r in c.caminhos])
-        r = aval.avaliar(c._replace(y=y), modelo="floresta")
-        self.assertLess(r["metricas"]["acuracia_balanceada"], 0.6)
+        # Três permutações: com 3 classes o acaso é ~0,33; passar de 0,5 indicaria vazamento
+        for semente in range(3):
+            rng = np.random.default_rng(semente)
+            novo = dict(zip(reps, rng.permutation([c.y[list(c.caminhos).index(r)] for r in reps])))
+            y = np.array([novo[r] for r in c.caminhos])
+            r = aval.avaliar(c._replace(y=y), modelo="floresta")
+            self.assertLess(r["metricas"]["acuracia_balanceada"], 0.5, f"permutação {semente}")
 
     def test_matriz_e_contagens_batem(self):
         self.gerar(reps=10, reps_nenhum=20)
@@ -177,6 +186,128 @@ class TestAvaliacao(Base):
         acc = aval.acuracia_isolada(itens, pontos=(8, 3), modelo="logistica")
         self.assertGreater(acc[8], 0.85)
         self.assertGreater(acc[8], acc[3] + 0.2)
+
+
+class TestValidacoesAlternativas(Base):
+    def conjunto(self, **kw):
+        kw.setdefault("reps", 10)
+        kw.setdefault("reps_nenhum", 20)
+        self.gerar(**kw)
+        self.em_duas_sessoes()
+        return prep.preparar(self.raiz)
+
+    def test_sessao_teste_treina_nas_outras_e_testa_so_nela(self):
+        c = self.conjunto()
+        self.assertEqual(set(c.sessoes), {"s1", "s2"})
+        (treino, teste), = aval.divisao_sessao_teste(c.sessoes, "s2")
+        self.assertTrue((c.sessoes[teste] == "s2").all() and (c.sessoes[treino] == "s1").all())
+        self.assertEqual(len(treino) + len(teste), len(c.y))
+        r = aval.avaliar(c, tipo="sessao_teste", grupo="s2")
+        self.assertEqual(np.array(r["metricas"]["matriz"]).sum(), len(teste))
+        self.assertEqual(r["validacao"]["tipo"], "sessao_teste")
+        self.assertEqual(r["validacao"]["sessao_teste"], "s2")
+        self.assertGreaterEqual(r["metricas"]["acuracia_balanceada"], 0.9)  # sintéticos são separáveis
+
+    def test_por_sinalizador_deixa_um_fora_de_cada_vez(self):
+        c = self.conjunto()
+        divisao = aval.divisao_por_sinalizador(c.sinalizadores)
+        self.assertEqual(len(divisao), 2)
+        for treino, teste in divisao:
+            self.assertFalse(set(c.sinalizadores[treino]) & set(c.sinalizadores[teste]))
+            self.assertEqual(len(set(c.sinalizadores[teste])), 1)
+        r = aval.avaliar(c, tipo="por_sinalizador")
+        self.assertEqual(np.array(r["metricas"]["matriz"]).sum(), len(c.y))
+        self.assertEqual([d["grupo"] for d in r["por_dobra"]], ["P01", "P02"])
+        self.assertEqual(r["validacao"]["tipo"], "por_sinalizador")
+
+    def test_um_so_sinalizador_ou_uma_so_sessao_recusa(self):
+        self.gerar(sinalizadores=("P01",), reps=6, reps_nenhum=6)
+        c = prep.preparar(self.raiz)
+        with self.assertRaisesRegex(ValueError, "dois sinalizadores"):
+            aval.avaliar(c, tipo="por_sinalizador")
+        with self.assertRaisesRegex(ValueError, "mais de uma sessão"):
+            aval.avaliar(c, tipo="sessao_teste", grupo="sintetica")
+        with self.assertRaises(ValueError):
+            aval.avaliar(c, tipo="inventado")
+
+    def test_sessao_inexistente_recusa(self):
+        with self.assertRaisesRegex(ValueError, "não existe"):
+            aval.avaliar(self.conjunto(), tipo="sessao_teste", grupo="s9")
+
+    def test_linha_de_comando(self):
+        self.gerar(reps=10, reps_nenhum=20)
+        self.em_duas_sessoes()
+        codigo, texto = self.executar("--raiz", str(self.raiz), "--sessao-teste", "s2")
+        self.assertEqual(codigo, 0, texto)
+        self.assertIn("sessão de teste s2", texto)
+        codigo, texto = self.executar("--raiz", str(self.raiz), "--por-sinalizador")
+        self.assertEqual(codigo, 0, texto)
+        self.assertIn("deixa-um-sinalizador-fora", texto)
+        codigo, texto = self.executar("--raiz", str(self.raiz), "--sessao-teste", "s2", "--por-sinalizador")
+        self.assertEqual(codigo, 2)  # modos exclusivos
+        codigo, texto = self.executar("--raiz", str(self.raiz), "--sessao-teste", "s9")
+        self.assertEqual(codigo, 1)
+        self.assertIn("s1, s2", texto)  # lista as sessões que existem
+
+    def test_linha_de_comando_sem_o_que_o_modo_pede(self):
+        self.gerar(sinalizadores=("P01",), reps=6, reps_nenhum=6)  # um sinalizador, uma sessão
+        codigo, texto = self.executar("--raiz", str(self.raiz), "--por-sinalizador")
+        self.assertEqual(codigo, 1)
+        self.assertIn("dois sinalizadores", texto)
+        codigo, texto = self.executar("--raiz", str(self.raiz), "--sessao-teste", "sintetica")
+        self.assertEqual(codigo, 1)
+        self.assertIn("mais de uma sessão", texto)
+
+
+class TestAvisosDoRelatorio(Base):
+    OTIMISTA = "configuração escolhida nos mesmos dados: resultado otimista"
+
+    def avisos(self, **kw):
+        self.gerar(reps=8, reps_nenhum=16)
+        c = prep.preparar(self.raiz)
+        return " | ".join(aval.avaliar(c, n_boot=20, **kw)["avisos"])
+
+    def test_resultado_otimista_sempre(self):
+        self.assertIn(self.OTIMISTA, self.avisos())
+
+    def test_generalizacao_no_modo_padrao(self):
+        self.assertIn("mede dentro do mesmo sinalizador e da mesma sessão; não mede pessoa nova nem outro dia",
+                      self.avisos())
+
+    def test_generalizacao_muda_com_o_modo(self):
+        self.gerar(reps=8, reps_nenhum=16)
+        self.em_duas_sessoes()
+        c = prep.preparar(self.raiz)
+        sessao = " | ".join(aval.avaliar(c, n_boot=20, tipo="sessao_teste", grupo="s2")["avisos"])
+        self.assertIn("outra sessão", sessao)
+        self.assertIn("não mede pessoa nova", sessao)
+        self.assertNotIn("mesma sessão; não mede", sessao)
+        pessoa = " | ".join(aval.avaliar(c, n_boot=20, tipo="por_sinalizador")["avisos"])
+        self.assertIn("pessoa nova", pessoa)
+        self.assertIn("não mede outro dia", pessoa)
+        for texto in (sessao, pessoa):
+            self.assertIn(self.OTIMISTA, texto)
+
+    def test_intervalo_cobre_so_a_variacao_do_teste(self):
+        self.assertIn("intervalo de 95% cobre só a variação da amostra de teste", self.avisos())
+
+    def test_arquivadas_entram_no_aviso(self):
+        self.gerar(reps=8, reps_nenhum=16)
+        pasta = self.raiz / sequencias.PASTA_ARQUIVADAS / "P01" / "J"
+        pasta.mkdir(parents=True)
+        (pasta / "20260101-120000_r01.npz").write_bytes(b"x")
+        self.assertEqual(sequencias.contar_arquivadas(self.raiz), 1)
+        codigo, texto = self.executar("--raiz", str(self.raiz))
+        self.assertEqual(codigo, 0, texto)  # a pasta arquivadas/ não é lida como dado
+        self.assertIn("1 repetições arquivadas depois de revisão manual", texto)
+
+    def test_aparece_na_tela_e_no_json(self):
+        self.gerar(reps=8, reps_nenhum=16)
+        saida = self.pasta / "r.json"
+        codigo, texto = self.executar("--raiz", str(self.raiz), "--saida", str(saida))
+        self.assertEqual(codigo, 0, texto)
+        self.assertIn(self.OTIMISTA, texto)
+        self.assertIn(self.OTIMISTA, " ".join(json.loads(saida.read_text(encoding="utf-8"))["avisos"]))
 
 
 class TestNenhumDetalhado(Base):

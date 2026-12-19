@@ -10,9 +10,15 @@ são independentes). Tudo em JSON.
 
 Honestidade dos números: a validação mede o que as pessoas gravadas fazem. Com um
 sinalizador, o resultado vale para ele e não generaliza; os avisos do relatório dizem isso.
+Três modos de validação, do mais otimista ao mais exigente:
+- padrão: dobras por repetição (mesmo sinalizador e mesma sessão no treino e no teste);
+- `--sessao-teste S` (com mais de uma meta.sessao): treina nas outras sessões e testa só em S;
+- `--por-sinalizador` (com 2 ou mais sinalizadores): deixa um sinalizador fora de cada vez.
+Os pontos e o modelo costumam ser escolhidos olhando os mesmos dados; por isso o relatório
+sempre avisa que o resultado é otimista.
 
 Uso: python src/avaliar_sequencias.py [--raiz PASTA] [--pontos 8,20,0] [--modelo logistica|floresta]
-                                      [--saida relatorio.json]
+                                      [--sessao-teste S | --por-sinalizador] [--saida relatorio.json]
 """
 import argparse
 import datetime
@@ -43,6 +49,7 @@ MIN_SINALIZADORES = 2
 BOOTSTRAP = 1000
 SEMENTE = 42
 MODELOS = ("logistica", "floresta")
+TIPOS_VALIDACAO = ("repeticao", "sessao_teste", "por_sinalizador")
 ROTULO_NEGATIVO = "NENHUM"
 DIR_MODELOS_SEQ = Path(__file__).resolve().parent.parent / "models_seq"
 _EPS = 1e-12
@@ -243,8 +250,28 @@ def detalhe_nenhum(classes, caminhos, subtipos, y, previsto):
     return {"por_subtipo": por_subtipo, "por_repeticao": por_repeticao}
 
 
-def _avisos(conjunto):
-    avisos = []
+def _avisos(conjunto, tipo="repeticao", grupo=None, arquivadas=0):
+    avisos = [
+        # Sempre: os pontos, o modelo e os limiares costumam ser escolhidos olhando estes mesmos dados
+        "configuração escolhida nos mesmos dados: resultado otimista"
+        + (" (a não ser que os pontos tenham sido escolhidos sem a sessão de teste: "
+           "`analisar_sequencias.py pontos --sessao-teste`)." if tipo == "sessao_teste" else "."),
+    ]
+    # Generalização: o que cada modo mede e o que não mede
+    if tipo == "sessao_teste":
+        avisos.append(f"sessão de teste separada ({grupo}): mede outra sessão dos mesmos sinalizadores; "
+                      "não mede pessoa nova.")
+    elif tipo == "por_sinalizador":
+        avisos.append("deixa-um-sinalizador-fora: mede pessoa nova, mas só dentro das sessões gravadas; "
+                      "não mede outro dia, outra câmera nem outra iluminação.")
+    else:
+        avisos.append("validação por repetição: mede dentro do mesmo sinalizador e da mesma sessão; "
+                      "não mede pessoa nova nem outro dia.")
+    avisos.append("o intervalo de 95% cobre só a variação da amostra de teste (reamostra repetições); "
+                  "não cobre a escolha de pontos e modelo nem outro dia ou outra pessoa.")
+    if arquivadas:
+        avisos.append(f"{arquivadas} repetições arquivadas depois de revisão manual: o conjunto foi "
+                      "curado olhando o classificador, o que torna o resultado ainda mais otimista.")
     reps = {}
     for cam, sinal, quem in zip(conjunto.caminhos, conjunto.sinais, conjunto.sinalizadores):
         reps.setdefault((sinal, quem), set()).add(cam)
@@ -263,10 +290,46 @@ def _avisos(conjunto):
     return avisos
 
 
-def avaliar(conjunto, modelo="logistica", n_dobras=prep.N_DOBRAS, semente=SEMENTE, n_boot=BOOTSTRAP):
-    """Validação cruzada por repetição de um Conjunto; devolve o relatório (dicionário JSON-ável)."""
+def divisao_sessao_teste(sessoes, sessao_teste):
+    """Uma divisão só: treina em todas as sessões menos `sessao_teste` e testa nela."""
+    sessoes = np.asarray(sessoes, dtype=object)
+    existentes = sorted(set(sessoes))
+    if len(existentes) < 2:
+        raise ValueError("A sessão de teste separada exige mais de uma sessão (meta.sessao) nas gravações.")
+    if sessao_teste not in existentes:
+        raise ValueError(f"A sessão {sessao_teste!r} não existe nas gravações (há: {', '.join(existentes)}).")
+    return [(np.flatnonzero(sessoes != sessao_teste), np.flatnonzero(sessoes == sessao_teste))]
+
+
+def divisao_por_sinalizador(sinalizadores):
+    """Uma divisão por sinalizador: treina nos outros e testa nele (deixa-um-sinalizador-fora)."""
+    sinalizadores = np.asarray(sinalizadores, dtype=object)
+    nomes = sorted(set(sinalizadores))
+    if len(nomes) < 2:
+        raise ValueError("Deixar um sinalizador fora exige pelo menos dois sinalizadores nas gravações.")
+    return [(np.flatnonzero(sinalizadores != n), np.flatnonzero(sinalizadores == n)) for n in nomes]
+
+
+def avaliar(conjunto, modelo="logistica", n_dobras=prep.N_DOBRAS, semente=SEMENTE, n_boot=BOOTSTRAP,
+            tipo="repeticao", grupo=None, arquivadas=0):
+    """Valida um Conjunto e devolve o relatório (dicionário JSON-ável).
+
+    tipo: "repeticao" (dobras por repetição), "sessao_teste" (treina fora da sessão `grupo` e
+    testa nela) ou "por_sinalizador" (deixa um sinalizador fora de cada vez). Os dois últimos
+    levantam ValueError se as gravações não têm sessões ou sinalizadores suficientes.
+    """
+    if tipo not in TIPOS_VALIDACAO:
+        raise ValueError(f"Tipo de validação desconhecido: {tipo!r} (use {', '.join(TIPOS_VALIDACAO)}).")
     F, _ = caracteristicas(conjunto.X, conjunto.comprimento, conjunto.grade_hz)
-    divisao = prep.dobras(conjunto, n_dobras, semente)
+    grupos = None
+    if tipo == "sessao_teste":
+        divisao = divisao_sessao_teste(conjunto.sessoes, grupo)
+        grupos = [grupo]
+    elif tipo == "por_sinalizador":
+        divisao = divisao_por_sinalizador(conjunto.sinalizadores)
+        grupos = sorted(set(conjunto.sinalizadores))
+    else:
+        divisao = prep.dobras(conjunto, n_dobras, semente)
     previsto, puladas = validacao_cruzada(F, conjunto.y, divisao, modelo, semente)
     avaliado = previsto >= 0
     if not avaliado.any():
@@ -277,12 +340,14 @@ def avaliar(conjunto, modelo="logistica", n_dobras=prep.N_DOBRAS, semente=SEMENT
     por_dobra = []
     for k, (treino, teste) in enumerate(divisao, 1):
         item = {"dobra": k, "treino": int(len(treino)), "teste": int(len(teste)), "pulada": k in puladas}
+        if grupos is not None:
+            item["grupo"] = grupos[k - 1]
         if k not in puladas:
             m = np.zeros((len(conjunto.classes),) * 2)
             np.add.at(m, (conjunto.y[teste], previsto[teste]), 1)
             item["acuracia_balanceada"] = _metricas_da_matriz(m, conjunto.classes)["acuracia_balanceada"]
         por_dobra.append(item)
-    avisos = _avisos(conjunto)
+    avisos = _avisos(conjunto, tipo, grupo, arquivadas)
     if puladas:
         avisos.append(f"dobras puladas por falta de classes no treino: {puladas}.")
     rep_por_sinal = {}
@@ -292,7 +357,8 @@ def avaliar(conjunto, modelo="logistica", n_dobras=prep.N_DOBRAS, semente=SEMENT
         "modelo": modelo,
         "pontos": list(conjunto.indices),
         "grade_hz": conjunto.grade_hz,
-        "n_dobras": n_dobras,
+        "n_dobras": len(divisao),
+        "validacao": {"tipo": tipo, **({"sessao_teste": grupo} if tipo == "sessao_teste" else {})},
         "semente": semente,
         "classes": list(conjunto.classes),
         "repeticoes": {s: len(r) for s, r in sorted(rep_por_sinal.items())},
@@ -333,8 +399,14 @@ def _fmt_ic(intervalo):
 
 def _imprimir(r):
     m = r["metricas"]
-    print(f"Modelo: {r['modelo']} | pontos {r['pontos']} | {r['n_dobras']} dobras por repetição | "
-          f"repetições {r['repeticoes']}")
+    v = r.get("validacao", {"tipo": "repeticao"})
+    if v["tipo"] == "sessao_teste":
+        como = f"sessão de teste {v['sessao_teste']}"
+    elif v["tipo"] == "por_sinalizador":
+        como = f"deixa-um-sinalizador-fora ({r['n_dobras']} sinalizadores)"
+    else:
+        como = f"{r['n_dobras']} dobras por repetição"
+    print(f"Modelo: {r['modelo']} | pontos {r['pontos']} | {como} | repetições {r['repeticoes']}")
     print(f"Acurácia balanceada: {_fmt(m['acuracia_balanceada'])} "
           f"(IC 95%: {_fmt_ic(r['intervalos_95'].get('acuracia_balanceada'))})")
     print(f"{'classe':<8} {'suporte':>7} {'recall':>7} {'precisão':>8} {'F1':>6}")
@@ -364,6 +436,11 @@ def montar_parser():
                         help="pontos seguidos, separados por vírgula (padrão: %(default)s)")
     parser.add_argument("--modelo", choices=MODELOS, default="logistica")
     parser.add_argument("--saida", help="grava o relatório em JSON (padrão: só mostra na tela)")
+    modo = parser.add_mutually_exclusive_group()
+    modo.add_argument("--sessao-teste", metavar="SESSAO",
+                      help="treina nas outras sessões e testa só nesta (exige mais de uma meta.sessao)")
+    modo.add_argument("--por-sinalizador", action="store_true",
+                      help="deixa um sinalizador fora de cada vez (exige 2 ou mais sinalizadores)")
     return parser
 
 
@@ -388,8 +465,10 @@ def main(argv=None):
         print("A avaliação precisa de pelo menos duas classes com recortes utilizáveis "
               f"(achadas: {', '.join(conjunto.classes) or 'nenhuma'}). Grave J, Z e NENHUM.")
         return 1
+    tipo = "sessao_teste" if args.sessao_teste else "por_sinalizador" if args.por_sinalizador else "repeticao"
     try:
-        relatorio = avaliar(conjunto, args.modelo)
+        relatorio = avaliar(conjunto, args.modelo, tipo=tipo, grupo=args.sessao_teste,
+                            arquivadas=sequencias.contar_arquivadas(args.raiz))
     except ValueError as erro:
         print(f"Não foi possível avaliar: {erro}")
         return 1
