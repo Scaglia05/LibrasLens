@@ -17,7 +17,7 @@ O LibrasLens captura a mão pela webcam, reconhece sinais estáticos da Língua 
 
 ## Vocabulário
 
-A lista de sinais aceitos está em `src/vocabulario.json`.
+A base fixa (alfabeto e comandos) está em `src/vocabulario.json` e não pode ser redefinida nem removida por comando. Sinais do grupo ficam em `data/sinais_personalizados.json`, criado e editado por `src/sinais.py` (ver "Sinais personalizados").
 
 | Rótulo | Efeito no texto | Situação |
 | --- | --- | --- |
@@ -59,6 +59,7 @@ python src/coletar.py --sinalizador P01 --rotulos A,B --amostras 500
 | --- | --- |
 | `--sinalizador` | obrigatório; código de quem sinaliza, de `P01` a `P99` (não use nomes) |
 | `--rotulos` | lista separada por vírgula; sem ele, todos os sinais estáticos |
+| `--tipos` | filtra por tipo (`letra`, `comando`, `frase`), separado por vírgula; por exemplo, `--tipos letra` grava só as 26 letras |
 | `--amostras` | amostras por rótulo; padrão 500 |
 
 Teclas, com a janela do coletor em foco: `C` grava, `P` passa ao próximo rótulo e `ESC` encerra. Fechar a janela também encerra.
@@ -66,6 +67,37 @@ Teclas, com a janela do coletor em foco: `C` grava, `P` passa ao próximo rótul
 Cada execução cria um arquivo novo em `data/pontos/sessoes/`, gravado linha a linha. Nenhum arquivo anterior é sobrescrito. Essa pasta não é versionada, por conter dados de pessoas; faça cópia de segurança. A coleta com outras pessoas depende de consentimento e, para fins de pesquisa, de avaliação ética.
 
 Grave ao menos 200 amostras seguidas de cada rótulo. Blocos menores vão somente para o treino, e o preparo é interrompido se algum rótulo ficar sem validação ou teste.
+
+### Sinais personalizados
+
+Para associar uma posição nova a uma palavra ou frase:
+
+```powershell
+python src/sinais.py adicionar OBRIGADO "Obrigado"
+python src/sinais.py listar
+python src/sinais.py remover OBRIGADO
+```
+
+O rótulo usa maiúsculas, dígitos e `_`, começando por letra; não pode repetir um rótulo existente (as letras e os comandos são protegidos) e o texto falado não pode ser vazio. `--modo movimento` registra o sinal, mas ele só será reconhecido quando existir o modelo de sequências; hoje não é gravado nem reconhecido. `remover` recusa o sinal que já tem dados gravados na base inicial ou em `data/pontos/sessoes/`, e informa o arquivo; apague ou mova esse arquivo antes.
+
+Fluxo completo:
+
+1. `python src/sinais.py adicionar OBRIGADO "Obrigado"`
+2. Grave o sinal junto de algumas letras, **na mesma sessão** (mesma câmera, luz e distância), por exemplo `python src/coletar.py --sinalizador P01 --rotulos OBRIGADO,A,B`. Para gravar só o alfabeto, use `--tipos letra`.
+3. `python src/preprocessar.py`
+4. `python src/treinar.py`
+5. `streamlit run src/app.py`
+
+Um modelo treinado antes do cadastro não conhece o rótulo novo; é preciso treinar de novo.
+
+Limitações dos sinais personalizados:
+
+* uma pose nova parecida com uma letra pode ser confundida com ela, e nada no projeto mede isso hoje: a acurácia geral esconde um par ruim. Se o sinal for gravado em sessão separada das letras, o modelo pode separá-los pela câmera ou pela luz, e não pela forma da mão; por isso a gravação conjunta;
+* a rede sempre escolhe uma classe: com a mão em repouso, uma frase pode ser disparada. Não há classe "nenhum sinal";
+* movimento não é reconhecido; o modelo avalia um quadro por vez;
+* com poucas amostras do sinal novo, o preparo recusa o rótulo (mínimo de 200 seguidas para validação e teste);
+* a validação usa a mesma pessoa e a mesma sessão; só gravações de outras pessoas medem a confusão de verdade;
+* nada disso foi testado com webcam nesta etapa.
 
 ### 2. Preparo
 
@@ -116,9 +148,10 @@ Versões anteriores deste documento e o artigo abaixo descrevem uma etapa anteri
 ## Estrutura
 
 ```
-src/               aplicativo, coletor, preparo, treino e módulos comuns
+src/               aplicativo, coletor, sinais personalizados, preparo, treino e módulos comuns
 tests/             testes automatizados
 data/pontos/       base inicial e, localmente, as sessões gravadas
+data/sinais_personalizados.json  sinais do grupo (gerado por sinais.py)
 data/imagens/      imagens (não usadas pelos programas)
 data/letras/       CSVs por letra (não usados pelos programas)
 data/legado/       base anterior (não usada pelos programas)
