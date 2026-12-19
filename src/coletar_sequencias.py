@@ -140,12 +140,14 @@ def coletar(args, raiz=sequencias.RAIZ_PADRAO, relogio=None):
                         print("Erro: a câmera parou de enviar imagens.")
                         encerrar = True
                         break
+                    # O instante do quadro é lido logo após a captura, antes da inferência: o
+                    # dt entre quadros não pode incluir o tempo (variável) do MediaPipe
+                    agora = relogio()
 
                     # Espelhado como no coletor estático; o meta registra espelhado=1
                     frame = cv2.flip(frame, 1)
                     altura, largura = frame.shape[:2]
                     res = hands.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-                    agora = relogio()
                     mao = res.multi_hand_landmarks[0] if res.multi_hand_landmarks else None
 
                     if estado == "CONTAGEM" and agora - inicio >= CONTAGEM_S * 1000:

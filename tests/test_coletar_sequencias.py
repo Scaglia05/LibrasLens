@@ -65,8 +65,11 @@ def landmarks(x):
 class Mundo:
     """Câmera, MediaPipe, janela e relógio falsos, ligados por um contador de quadros."""
 
-    def __init__(self, teclas, fechar_em=None, parada=False, camera=True):
+    def __init__(self, teclas, fechar_em=None, parada=False, camera=True, inferencia_ms=None):
         self.n = -1
+        # Duração da inferência por quadro (ms): o relógio só a enxerga depois do process
+        self.inferencia_ms = inferencia_ms
+        self.processado = False
         self.teclas = teclas  # {índice do quadro: tecla}
         self.fechar_em = fechar_em
         self.parada = parada
@@ -89,17 +92,23 @@ class Mundo:
 
     def ler(self):
         self.n += 1
+        self.processado = False
         return True, np.zeros((480, 640, 3), dtype=np.uint8)
 
     def processar(self, imagem):
         self.processados.append(imagem)
+        self.processado = True
         # A mão varre 0,004 por quadro, ou fica parada: 1 s de gravação percorre 0,08 (cerca de 0,8 escala)
         x = 0.2 if self.parada else 0.2 + 0.004 * self.n
         lado = SimpleNamespace(classification=[SimpleNamespace(label="Right")])
         return SimpleNamespace(multi_hand_landmarks=[landmarks(x)], multi_handedness=[lado])
 
     def relogio(self):
-        return PASSO_MS * self.n
+        extra = 0
+        if self.inferencia_ms and self.processado:
+            # Depois do process, o relógio já andou a duração (variável) da inferência
+            extra = self.inferencia_ms[self.n % len(self.inferencia_ms)]
+        return PASSO_MS * self.n + extra
 
     def modulos(self):
         return {"cv2": self.cv2, "mediapipe": self.mp}
@@ -153,6 +162,14 @@ class TestLaco(unittest.TestCase):
             self.assertEqual(t_ms[0], 0)
             reps.append(meta["rep"])
         self.assertEqual(sorted(reps), [1, 2])
+
+    def test_tempo_do_quadro_nao_inclui_a_inferencia(self):
+        # O relógio é lido logo após cap.read(): a inferência (lenta e variável) não entra no dt
+        mundo = Mundo(teclas_de(0), inferencia_ms=[7, 31, 18])
+        self.assertEqual(self.rodar(mundo, BASE + ["--rotulos", "J", "--reps", "1"]), 1)
+        (arquivo,) = self.arquivos()
+        _, t_ms, _ = sequencias.carregar(arquivo)
+        self.assertEqual(list(np.unique(np.diff(t_ms))), [PASSO_MS])
 
     def test_fechar_a_janela_no_meio_nao_perde_as_gravadas(self):
         # 1ª repetição aceita no quadro 80; a janela fecha durante a 2ª
