@@ -140,3 +140,72 @@ def vetores(pontos, t_ms, largura, altura, indices):
         [desloc[..., 0], desloc[..., 1], velocidade, unit[..., 1], unit[..., 0], giro], axis=-1
     )
     return saida
+
+
+def suavizar(valores, janela=3):
+    """Média móvel causal ao longo do tempo (eixo 0), janela de `janela` quadros.
+
+    Causal (só passado e presente) porque o app não conhece o futuro: assim o treino
+    vê o mesmo que o uso ao vivo. O preço é um atraso de (janela - 1) / 2 quadros.
+    Nos primeiros quadros usa os que existem. Quadro NaN continua NaN e não entra na
+    média dos vizinhos (mão ausente não vira zero nem espalha NaN). Aceita (T,) ou
+    (T, ...), como a saída de `vetores`. Nota: suavizar seno e cosseno separadamente
+    não mantém o vetor unitário; o modelo vê as duas componentes já suavizadas.
+    """
+    if int(janela) != janela or janela < 1:
+        raise ValueError("janela deve ser um inteiro >= 1.")
+    janela = int(janela)
+    x = np.asarray(valores, dtype=np.float64)
+    ausente = np.isnan(x)
+    zerado = np.where(ausente, 0.0, x)
+    # Somas acumuladas por janela deslizante: evita laço sobre T e sobre os canais
+    soma = np.cumsum(zerado, axis=0)
+    cont = np.cumsum(~ausente, axis=0)
+    # Subtrai o acumulado até (t - janela), o que já saiu da janela
+    if janela < len(x):
+        soma_fora = np.concatenate([np.zeros_like(soma[:janela]), soma[:-janela]])
+        cont_fora = np.concatenate([np.zeros_like(cont[:janela]), cont[:-janela]])
+    else:
+        soma_fora = np.zeros_like(soma)
+        cont_fora = np.zeros_like(cont)
+    n = cont - cont_fora
+    with np.errstate(invalid="ignore", divide="ignore"):
+        media = (soma - soma_fora) / n
+    media[ausente] = np.nan
+    return media
+
+
+def reamostrar(valores, t_ms, grade_hz):
+    """Interpola linearmente numa grade de tempo fixa (`grade_hz`), a partir de t_ms[0].
+
+    Devolve (grade, t_grade_ms). Os modelos precisam de passo constante; o coletor e o
+    app capturam em taxas diferentes e com jitter, então a grade é no tempo real, não
+    no índice do quadro. Ponto da grade entre dois quadros em que algum é NaN sai NaN
+    (não se inventa traço sobre mão ausente). Valores por quadro, como dx e dy de
+    `vetores`, mudam de significado com o intervalo; para conteúdo independente da taxa
+    prefira reamostrar posições ou usar a velocidade (por segundo).
+    """
+    x = np.asarray(valores, dtype=np.float64)
+    t = np.asarray(t_ms, dtype=np.float64)
+    if grade_hz <= 0:
+        raise ValueError("grade_hz deve ser positivo.")
+    if len(x) == 0 or t.shape != (len(x),):
+        raise ValueError("t_ms deve ter um valor por quadro (e não ser vazio).")
+    if np.any(np.diff(t) <= 0):
+        raise ValueError("t_ms deve ser estritamente crescente.")
+    if len(x) == 1:
+        return x.copy(), t.copy()
+
+    passo = 1000.0 / grade_hz
+    # 1e-9 absorve o erro de ponto flutuante quando o último ponto cai exatamente na grade
+    n = int(np.floor((t[-1] - t[0]) / passo + 1e-9)) + 1
+    tg = t[0] + passo * np.arange(n)
+    # i = quadro anterior ao ponto da grade (limitado, para tg == t[-1] usar o último par)
+    i = np.clip(np.searchsorted(t, tg, side="right") - 1, 0, len(t) - 2)
+    w = ((tg - t[i]) / (t[i + 1] - t[i])).reshape((-1,) + (1,) * (x.ndim - 1))
+    ant, prox = x[i], x[i + 1]
+    with np.errstate(invalid="ignore"):
+        grade = ant * (1 - w) + prox * w
+    # Coincidência exata com um quadro: usa-o direto (0 * NaN do vizinho seria NaN)
+    grade = np.where(w <= 1e-12, ant, np.where(w >= 1 - 1e-12, prox, grade))
+    return grade, tg

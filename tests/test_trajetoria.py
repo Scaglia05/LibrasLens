@@ -209,5 +209,100 @@ class TestEntradasInvalidas(unittest.TestCase):
         self.assertTrue(np.isnan(v[3]).all())
 
 
+class TestSuavizar(unittest.TestCase):
+    def test_atraso_e_media_da_janela(self):
+        # Rampa x(k) = k: a média causal de janela J devolve k - (J-1)/2 depois do aquecimento
+        rampa = np.arange(20, dtype=float)
+        for janela in (1, 3, 5):
+            s = trajetoria.suavizar(rampa, janela)
+            atraso = (janela - 1) / 2
+            np.testing.assert_allclose(s[janela - 1 :], rampa[janela - 1 :] - atraso, atol=1e-12)
+
+    def test_reta_com_ruido_fica_mais_perto_da_reta(self):
+        k = np.arange(60, dtype=float)
+        ruido = np.random.default_rng(42).normal(0, 1.0, size=k.shape)
+        suave = trajetoria.suavizar(2.0 * k + ruido, 3)
+        # Compara com a reta já atrasada de (3-1)/2 = 1 quadro, onde a média está centrada
+        erro_suave = np.sqrt(np.mean((suave[2:] - 2.0 * (k[2:] - 1)) ** 2))
+        erro_bruto = np.sqrt(np.mean((ruido[2:]) ** 2))
+        self.assertLess(erro_suave, erro_bruto)
+
+    def test_aceita_tensor_e_age_so_no_tempo(self):
+        x = np.random.default_rng(0).normal(size=(30, 2, 6))
+        s = trajetoria.suavizar(x, 3)
+        self.assertEqual(s.shape, x.shape)
+        np.testing.assert_allclose(s[5, 1, 2], x[3:6, 1, 2].mean())
+
+    def test_inicio_usa_so_o_que_existe(self):
+        s = trajetoria.suavizar(np.array([3.0, 6.0, 9.0, 12.0]), 3)
+        np.testing.assert_allclose(s, [3.0, 4.5, 6.0, 9.0])
+
+    def test_nan_continua_nan_e_nao_contamina_os_vizinhos(self):
+        s = trajetoria.suavizar(np.array([1.0, 2.0, np.nan, 4.0, 5.0, 6.0]), 3)
+        self.assertTrue(np.isnan(s[2]))
+        np.testing.assert_allclose(s[3], 3.0)  # média de 2 e 4: o NaN não conta
+        np.testing.assert_allclose(s[5], 5.0)
+
+    def test_janela_invalida(self):
+        for ruim in (0, -1, 2.5):
+            with self.assertRaises(ValueError, msg=str(ruim)):
+                trajetoria.suavizar(np.zeros(5), ruim)
+
+
+class TestReamostrar(unittest.TestCase):
+    def test_30hz_e_15hz_dao_a_mesma_grade(self):
+        # Sinal linear no tempo real: interpolar é exato, qualquer que seja a taxa de captura
+        def sinal(hz):
+            t = tempos(46 if hz == 30 else 23, hz)
+            return np.stack([3.0 * t / 1000.0 + 1.0, -2.0 * t / 1000.0], axis=1), t
+
+        (a, ta), (b, tb) = sinal(30), sinal(15)
+        ga, tga = trajetoria.reamostrar(a, ta, 10)
+        gb, tgb = trajetoria.reamostrar(b, tb, 10)
+        n = min(len(ga), len(gb))
+        np.testing.assert_allclose(tga[:n], tgb[:n])
+        np.testing.assert_allclose(ga[:n], gb[:n], atol=1e-9)
+
+    def test_sinal_suave_fica_perto(self):
+        def sinal(hz, n):
+            t = tempos(n, hz)
+            return np.sin(2 * np.pi * 0.5 * t / 1000.0), t
+
+        a, ta = sinal(30, 61)
+        b, tb = sinal(15, 31)
+        ga, _ = trajetoria.reamostrar(a, ta, 10)
+        gb, _ = trajetoria.reamostrar(b, tb, 10)
+        n = min(len(ga), len(gb))
+        self.assertLess(np.abs(ga[:n] - gb[:n]).max(), 0.05)
+
+    def test_grade_comeca_no_primeiro_tempo_e_tem_passo_fixo(self):
+        t = np.array([1000, 1033, 1067, 1100, 1133, 1167, 1200])
+        _, tg = trajetoria.reamostrar(np.arange(7.0), t, 20)
+        np.testing.assert_allclose(tg, [1000, 1050, 1100, 1150, 1200])
+
+    def test_tensor_e_nan(self):
+        t = tempos(10, 30)
+        x = np.random.default_rng(1).normal(size=(10, 2, 6))
+        x[4] = np.nan
+        g, tg = trajetoria.reamostrar(x, t, 30)
+        self.assertEqual(g.shape[1:], (2, 6))
+        # Ponto da grade colado a um quadro NaN é NaN; o que cai exatamente num quadro bom, não
+        self.assertTrue(np.isnan(g[int(np.argmin(np.abs(tg - t[4])))]).all())
+        np.testing.assert_allclose(g[0], x[0])
+
+    def test_um_quadro_so(self):
+        g, tg = trajetoria.reamostrar(np.array([[5.0]]), np.array([100]), 10)
+        np.testing.assert_allclose(g, [[5.0]])
+        np.testing.assert_allclose(tg, [100])
+
+    def test_entradas_invalidas(self):
+        with self.assertRaises(ValueError):
+            trajetoria.reamostrar(np.zeros(3), np.array([0, 10, 10]), 10)
+        with self.assertRaises(ValueError):
+            trajetoria.reamostrar(np.zeros(3), np.array([0, 10, 20]), 0)
+        with self.assertRaises(ValueError):
+            trajetoria.reamostrar(np.zeros(3), np.array([0, 10]), 10)
+
+
 if __name__ == "__main__":
     unittest.main()
