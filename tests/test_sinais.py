@@ -92,5 +92,44 @@ class TestSinais(unittest.TestCase):
         self.assertIn("pers.json", self.saidas[-1])
 
 
+class TestFluxo(unittest.TestCase):
+    def test_sinal_novo_passa_pelo_preparo_e_vira_frase(self):
+        import contextlib
+        import io
+        import json
+        from datetime import datetime
+        from unittest import mock
+
+        import sessao
+        import texto
+
+        with tempfile.TemporaryDirectory() as temp:
+            pasta = Path(temp)
+            pers = pasta / "pers.json"
+            (pasta / "sessoes").mkdir()
+            vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=pers)
+            valores = [0.0] * 63
+            valores[27] = 1.0
+            with sessao.Sessao("P01", pasta / "sessoes", datetime(2026, 1, 1)) as s:
+                for rotulo in ("A", "OBRIGADO"):
+                    for _ in range(200):
+                        s.gravar(valores, rotulo, "Right", 640, 480)
+            legado = pasta / "legado.csv"
+            legado.write_text(",".join(sessao.NOMES_COLUNAS + ["label"]) + "\n", encoding="utf-8")
+            with mock.patch.object(vocabulario, "PERSONALIZADO", pers):
+                import preprocessar
+
+                with contextlib.redirect_stdout(io.StringIO()):
+                    preprocessar.preparar_dados_pontos(legado, pasta / "sessoes", pasta / "pronto")
+                classes = json.loads((pasta / "pronto" / "classes.json").read_text(encoding="utf-8"))
+                montador = texto.Montador(vocabulario.carregar())
+            self.assertEqual(classes, ["A", "OBRIGADO"])
+            for _ in range(texto.QUADROS_CONFIRMACAO + 1):
+                montador.observar("A")
+            for _ in range(texto.QUADROS_CONFIRMACAO + 1):
+                montador.observar("OBRIGADO")
+            self.assertEqual(montador.texto, "A Obrigado")
+
+
 if __name__ == "__main__":
     unittest.main()
