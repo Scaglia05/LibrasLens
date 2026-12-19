@@ -229,6 +229,10 @@ def reamostrar(valores, t_ms, grade_hz):
 # Barreira de qualidade da gravação. NAO_CALIBRADO: palpites a revisar com os dados do G1.
 QUAL_MIN_QUADROS = 15
 QUAL_MIN_FRACAO_MAO = 0.8
+# Buraco de até 200 ms (5 quadros a 30 Hz) é aprovado, mais que MAX_BURACO_QUADROS (3), que
+# `vetores` interpola. Não é incoerente: o preparo interpola os buracos internos do recorte
+# antes de reamostrar (`preparar_sequencias._recortar_um`), então nenhum NaN chega ao tensor.
+# E o segmentador só mantém o segmento aberto com buraco de até BURACO_MAX_MS (200 ms).
 QUAL_BURACO_MAX_MS = 200
 QUAL_FPS_MIN = 15.0
 # Alcance mínimo do ponto que mais se move, em escalas da mão: abaixo disso é tremor ou mão parada

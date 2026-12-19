@@ -14,6 +14,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "src"))
 
 import preparar_sequencias as prep  # noqa: E402
+import segmentador  # noqa: E402
 import sequencias  # noqa: E402
 import sinteticos  # noqa: E402
 import trajetoria  # noqa: E402
@@ -106,6 +107,24 @@ class TestMontagem(Base):
         c = prep.preparar(self.raiz)
         self.assertEqual(len(c.y), 0)
         self.assertIn("incompleto", c.descartes[0][1])
+
+    def test_buraco_de_200_ms_aprovado_na_qualidade_nao_deixa_nan_no_preparo(self):
+        # A qualidade aceita buraco de até 200 ms (5 quadros a 30 Hz), mais que os 3 quadros
+        # que `vetores` interpola. Quem cobre a diferença é o preparo, que interpola os buracos
+        # internos do recorte antes de reamostrar: o gesto não é perdido nem chega NaN ao tensor.
+        rng = np.random.default_rng(1)
+        pontos, t = sinteticos.gerar_repeticao("J", None, rng, ruido_px=0.0)
+        meta = sinteticos.gerar_meta("J", "P01", 1)
+        seg = segmentador.segmentar(pontos, t, meta["largura"], meta["altura"])[0]
+        meio = (seg.inicio + seg.fim) // 2
+        pontos[meio:meio + 5] = np.nan
+        self.assertGreater(5, trajetoria.MAX_BURACO_QUADROS)
+        aprovado, motivos = trajetoria.qualidade(pontos, t, meta["largura"], meta["altura"])
+        self.assertTrue(aprovado, motivos)
+        sequencias.salvar(pontos, t, meta, self.raiz)
+        c = prep.preparar(self.raiz)
+        self.assertEqual((len(c.y), c.descartes), (1, []))
+        self.assertFalse(np.isnan(c.X).any())
 
     def test_recusa_espelhado_diferente_de_1(self):
         self.gerar(sinalizadores=("P01",), reps=1, reps_nenhum=1)
