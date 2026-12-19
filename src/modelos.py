@@ -43,3 +43,16 @@ def classes_arquivadas(classes, vocabulario):
     O app as ignora com aviso: refazer o treino é o caminho, derrubar a tela não.
     """
     return [c for c in classes if c in vocabulario and vocabulario[c].get("arquivado") is True]
+
+
+def classes_ignoradas(classes, vocabulario):
+    """Classes que o app não deve digitar a partir do MLP estático.
+
+    Arquivadas, e também as de movimento: um modelo treinado quando J e Z eram
+    estáticos ainda tem essas saídas, mas um quadro não define um traço.
+    """
+    return [
+        c for c in classes
+        if c in vocabulario
+        and (vocabulario[c].get("arquivado") is True or vocabulario[c].get("modo") == "movimento")
+    ]

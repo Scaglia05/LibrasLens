@@ -13,6 +13,12 @@ sys.path.insert(0, str(RAIZ / "src"))
 import vocabulario  # noqa: E402
 
 
+def modelos_mod():
+    import modelos
+
+    return modelos
+
+
 class TestBarraLateral(unittest.TestCase):
     def rodar(self, itens):
         """Roda o app com um arquivo de sinais temporário, nunca o real."""
@@ -66,6 +72,19 @@ class TestBarraLateral(unittest.TestCase):
         vocab = vocabulario.carregar(personalizado=Path("nao_existe.json"))
         vocab["X"] = {"rotulo": "X", "texto": "x", "tipo": "frase", "modo": "estatico", "arquivado": True}
         self.assertEqual(modelos.classes_arquivadas(["A", "X"], vocab), ["X"])
+
+    def test_modelo_antigo_com_j_avisa_e_nao_quebra_o_app(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pasta = Path(temp) / "20260101-000000"
+            pasta.mkdir()
+            (pasta / "classes.json").write_text(json.dumps(["A", "J"]), encoding="utf-8")
+            (pasta / "modelo.h5").write_bytes(b"")
+            with mock.patch.object(modelos_mod(), "mais_recente", lambda: pasta):
+                at = AppTest.from_file(str(RAIZ / "src" / "app.py"), default_timeout=60).run()
+        self.assertFalse(at.exception)
+        avisos = " ".join(w.value for w in at.sidebar.warning)
+        self.assertIn("J", avisos)
+        self.assertNotIn("A,", avisos)
 
     def test_sinal_arquivado_nao_aparece_na_barra_lateral(self):
         at = self.rodar([{"rotulo": "TCHAU", "texto": "Tchau", "tipo": "frase", "modo": "movimento", "arquivado": True}])

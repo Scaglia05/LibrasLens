@@ -97,6 +97,14 @@ class TestTexto(unittest.TestCase):
         self.assertEqual(f("OBRIGADO", 0.5, ["OBRIGADO"]), "NENHUM")
         self.assertEqual(f("OBRIGADO", 0.999, ["OBRIGADO"]), "NENHUM")
 
+    def test_sinal_do_quadro_j_ignorado_pelo_modelo_antigo(self):
+        import modelos
+
+        vocab = vocabulario.carregar()
+        ignoradas = modelos.classes_ignoradas(["A", "J"], vocab)
+        self.assertEqual(texto.sinal_do_quadro("J", 0.999, ignoradas), "NENHUM")
+        self.assertEqual(texto.sinal_do_quadro("A", 0.999, ignoradas), "A")
+
     def test_sinal_do_quadro_letras_comuns_seguem_o_limiar(self):
         f = texto.sinal_do_quadro
         for letra in ("A", "J", "Z"):

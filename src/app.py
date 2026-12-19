@@ -87,15 +87,15 @@ if pasta_modelo is None:
     st.stop()
 st.caption(f"Modelo em uso: {pasta_modelo.name}")
 
-# Sinal arquivado depois do treino: a rede ainda tem a classe, então o app a ignora.
+# Sinal arquivado ou virado movimento depois do treino: a rede ainda tem a classe, então o app a ignora.
 # Lido aqui, sem o TensorFlow, para o aviso aparecer antes de ligar o sistema
 try:
-    arquivadas = modelos.classes_arquivadas(modelos.ler_classes(pasta_modelo, vocab_ativo), vocab_ativo)
+    arquivadas = modelos.classes_ignoradas(modelos.ler_classes(pasta_modelo, vocab_ativo), vocab_ativo)
 except (OSError, ValueError):
     arquivadas = []  # o erro de verdade aparece ao ligar o sistema
 if arquivadas:
     st.sidebar.warning(
-        f"Sinais arquivados ignorados neste modelo: {', '.join(arquivadas)}. "
+        f"Sinais arquivados ou de movimento ignorados neste modelo: {', '.join(arquivadas)}. "
         "Treine de novo para tirá-los."
     )
 

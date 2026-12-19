@@ -8,6 +8,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "src"))
 
 import modelos  # noqa: E402
+import vocabulario  # noqa: E402
 
 
 def criar(raiz, nome, arquivos=modelos.ARQUIVOS):
@@ -43,6 +44,23 @@ class TestModelos(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "XYZ"):
             modelos.ler_classes(pasta, {"A": {}})
         self.assertEqual(modelos.ler_classes(pasta, {"A": {}, "XYZ": {}}), ["A", "XYZ"])
+
+    def test_classes_ignoradas_inclui_arquivadas_e_movimento(self):
+        vocab = {
+            "A": {"modo": "estatico"},
+            "J": {"modo": "movimento"},
+            "X": {"modo": "estatico", "arquivado": True},
+        }
+        self.assertEqual(modelos.classes_ignoradas(["A", "J", "X", "FORA"], vocab), ["J", "X"])
+        self.assertEqual(modelos.classes_ignoradas([], vocab), [])
+
+    def test_classes_ignoradas_le_o_classes_json_com_j(self):
+        # Modelo treinado antes de J virar movimento: a rede ainda tem a saída J
+        pasta = criar(self.raiz, "20260101-120000")
+        (pasta / "classes.json").write_text(json.dumps(["A", "J"]), encoding="utf-8")
+        vocab = vocabulario.carregar(personalizado=self.raiz / "nao_existe.json")
+        classes = modelos.ler_classes(pasta, vocab)
+        self.assertEqual(modelos.classes_ignoradas(classes, vocab), ["J"])
 
 
 if __name__ == "__main__":
