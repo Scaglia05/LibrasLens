@@ -34,7 +34,10 @@ CAMPOS_OBRIGATORIOS = (
 )
 
 # Sinalizador e sinal viram nomes de pasta: só caracteres seguros, nunca "..", "/" ou espaço
-_NOME_SEGURO = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+# (usado com fullmatch: "$" aceitaria um "\n" no fim, e "J\n" viraria nome de pasta)
+_NOME_SEGURO = re.compile(r"[A-Za-z0-9_-]{1,32}")
+# Nomes que o Windows reserva para dispositivos: não podem ser pasta nem arquivo (em qualquer caixa)
+_RESERVADOS_WINDOWS = re.compile(r"(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])", re.IGNORECASE)
 
 
 def _inteiro(valor):
@@ -84,8 +87,10 @@ def validar(pontos, t_ms, meta):
         raise ValueError(f"layout deve ser {LAYOUT!r}; recebido {meta['layout']!r}.")
     for campo in ("sinalizador", "sinal"):
         valor = meta[campo]
-        if not (isinstance(valor, str) and _NOME_SEGURO.match(valor)):
+        if not (isinstance(valor, str) and _NOME_SEGURO.fullmatch(valor)):
             raise ValueError(f"{campo} inválido para nome de pasta: {valor!r}.")
+        if _RESERVADOS_WINDOWS.fullmatch(valor):
+            raise ValueError(f"{campo} é nome reservado do Windows: {valor!r}.")
     for campo in ("sessao", "mao", "versao_mediapipe"):
         if not _texto(meta[campo]):
             raise ValueError(f"{campo} deve ser um texto não vazio.")

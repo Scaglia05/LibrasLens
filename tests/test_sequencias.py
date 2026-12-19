@@ -184,6 +184,25 @@ class TestRecusas(Base):
             self.recusa(sinalizador=ruim)
             self.recusa(sinal=ruim)
 
+    def test_quebra_de_linha_final_nao_passa(self):
+        # "$" casaria antes de um "\n" final: "J\n" virava nome de pasta
+        for ruim in ("J\n", "P01\n", "\nJ"):
+            self.recusa(sinalizador=ruim)
+            self.recusa(sinal=ruim)
+
+    def test_nomes_reservados_do_windows(self):
+        # CON, NUL etc. não podem ser pasta no Windows (em qualquer caixa)
+        reservados = ["CON", "PRN", "AUX", "NUL", "con", "Nul"]
+        reservados += [f"COM{i}" for i in range(1, 10)] + [f"LPT{i}" for i in range(1, 10)]
+        for ruim in reservados:
+            with self.subTest(ruim):
+                self.recusa(sinalizador=ruim)
+                self.recusa(sinal=ruim)
+        # Parecidos, mas legais: seguem aceitos
+        for bom in ("COM10", "CONSOLE", "LPT0"):
+            sequencias.validar(*sequencia(), {**meta_valida(sinal=bom), "versao_formato": 1,
+                                              "layout": "mao21", "fps_medio": 30.0})
+
     def test_subtipo_so_para_nenhum(self):
         self.recusa(sinal="NENHUM")  # falta o subtipo
         self.recusa(sinal="NENHUM", subtipo="outro")
