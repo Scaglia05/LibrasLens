@@ -28,6 +28,13 @@ class TestVocabulario(unittest.TestCase):
         self.assertNotIn("OLA", estaticos)
         self.assertNotIn("TUDO_BEM", estaticos)
 
+    def test_nenhum_e_comando_mudo_e_estatico(self):
+        item = vocabulario.carregar()["NENHUM"]
+        self.assertEqual((item["tipo"], item["texto"], item["modo"]), ("comando", "", "estatico"))
+        self.assertIn("NENHUM", vocabulario.estaticos(vocabulario.carregar()))
+        # Comando mudo é válido; o mesmo item como frase não é
+        vocabulario.validar([{**ITEM, "tipo": "comando", "texto": ""}])
+
     def test_recusa_invalidos(self):
         invalidos = {
             "vazio": [],
@@ -36,6 +43,8 @@ class TestVocabulario(unittest.TestCase):
             "tipo": [{**ITEM, "tipo": "palavra"}],
             "campo ausente": [{"rotulo": "A"}],
             "rotulo vazio": [{**ITEM, "rotulo": " "}],
+            "letra sem texto": [{**ITEM, "texto": ""}],
+            "frase so com espaco": [{**ITEM, "tipo": "frase", "texto": "  "}],
         }
         for nome, itens in invalidos.items():
             with self.subTest(nome), self.assertRaises(ValueError):
@@ -50,7 +59,7 @@ class TestPersonalizados(unittest.TestCase):
 
     def test_arquivo_ausente_devolve_so_a_base(self):
         base = vocabulario.carregar(personalizado=self.arquivo)
-        self.assertEqual(len(base), 31)
+        self.assertEqual(len(base), 32)
         self.assertFalse(self.arquivo.exists())
 
     def test_junta_base_e_personalizados(self):

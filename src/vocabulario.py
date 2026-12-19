@@ -33,6 +33,9 @@ def validar(itens):
             raise ValueError(f"Tipo inválido em {item['rotulo']}: {item['tipo']}")
         if item["modo"] not in MODOS:
             raise ValueError(f"Modo inválido em {item['rotulo']}: {item['modo']}")
+        # Só comando pode ser mudo (APAGAR, NENHUM): letra ou frase sem texto não diria nada
+        if item["tipo"] != "comando" and not item["texto"].strip():
+            raise ValueError(f"Texto vazio só é aceito em comando: {item['rotulo']}")
         if item["rotulo"] in vocabulario:
             raise ValueError(f"Rótulo repetido: {item['rotulo']}")
         vocabulario[item["rotulo"]] = item

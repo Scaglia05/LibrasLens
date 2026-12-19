@@ -32,6 +32,13 @@ class Montador:
             if self._fora >= QUADROS_SOLTAR:
                 self._presa = None
 
+        # NENHUM é mão em repouso ou transição: não escreve nada e, ao contrário de
+        # None, interrompe a contagem, pois a pose confirmada deixou de ser mantida
+        if rotulo == "NENHUM":
+            self._ultimo = None
+            self._contagem = 0
+            return None
+
         # Quadro sem sinal não zera a contagem: tolera falhas curtas da detecção
         if rotulo is None:
             return None

@@ -55,6 +55,20 @@ class TestTexto(unittest.TestCase):
         self.assertEqual(self.quadros("EU_TE_AMO", 16), 1)
         self.assertEqual(self.montador.texto, "Eu te amo Eu te amo")
 
+    def test_nenhum_nao_escreve_e_zera_a_confirmacao(self):
+        self.quadros("A", 10)
+        self.assertEqual(self.quadros("NENHUM", 50), 0)
+        # A contagem recomeçou: 10 quadros antes + 6 depois não bastam
+        self.quadros("A", 6)
+        self.assertEqual(self.montador.texto, "")
+        self.assertEqual(self.quadros("A", 15), 1)
+        self.assertEqual(self.montador.texto, "A")
+
+    def test_nenhum_solta_a_frase(self):
+        self.quadros("EU_TE_AMO", 16)
+        self.quadros("NENHUM", texto.QUADROS_SOLTAR)
+        self.assertEqual(self.quadros("EU_TE_AMO", 16), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
