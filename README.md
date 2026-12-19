@@ -75,28 +75,39 @@ Para associar uma posição nova a uma palavra ou frase:
 ```powershell
 python src/sinais.py adicionar OBRIGADO "Obrigado"
 python src/sinais.py listar
+python src/sinais.py conferir OBRIGADO
 python src/sinais.py remover OBRIGADO
 ```
 
-O rótulo usa maiúsculas, dígitos e `_`, começando por letra; não pode repetir um rótulo existente (as letras e os comandos são protegidos) e o texto falado não pode ser vazio. `--modo movimento` registra o sinal, mas ele só será reconhecido quando existir o modelo de sequências; hoje não é gravado nem reconhecido. `remover` recusa o sinal que já tem dados gravados na base inicial ou em `data/pontos/sessoes/`, e informa o arquivo; apague ou mova esse arquivo antes.
+O rótulo usa maiúsculas, dígitos e `_`, começando por letra; não pode repetir um rótulo existente (as letras e os comandos são protegidos) e o texto falado não pode ser vazio (só os comandos da base, como `APAGAR` e `NENHUM`, são mudos). `--modo movimento` registra o sinal, mas ele só será reconhecido quando existir o modelo de sequências; hoje não é gravado nem reconhecido. `listar` mostra os sinais de movimento como "aguardando modelo de sequências", e o aplicativo os lista na barra lateral. `remover` recusa o sinal que já tem dados gravados na base inicial ou em `data/pontos/sessoes/`, e informa o arquivo; apague ou mova esse arquivo antes.
 
 Fluxo completo:
 
 1. `python src/sinais.py adicionar OBRIGADO "Obrigado"`
 2. Grave o sinal junto de algumas letras, **na mesma sessão** (mesma câmera, luz e distância), por exemplo `python src/coletar.py --sinalizador P01 --rotulos OBRIGADO,A,B`. Para gravar só o alfabeto, use `--tipos letra`.
-3. `python src/preprocessar.py`
-4. `python src/treinar.py`
-5. `streamlit run src/app.py`
+3. `python src/sinais.py conferir OBRIGADO`, antes de treinar (ver abaixo)
+4. `python src/preprocessar.py`
+5. `python src/treinar.py`
+6. `streamlit run src/app.py`
 
 Um modelo treinado antes do cadastro não conhece o rótulo novo; é preciso treinar de novo.
 
+#### Conferir a confusão
+
+`conferir ROTULO` usa os mesmos blocos de treino e validação do preparo. Ajusta um classificador de 1 vizinho mais próximo no treino e mede, na validação, quanto das amostras do rótulo cai em outra classe, informando a classe e a taxa (e, no sentido inverso, quais classes são previstas como o rótulo). Acima de 1% o comando avisa. É um teste barato e anterior ao treino da rede, e não o substitui. Se acusar confusão, regrave o sinal com uma pose mais distinta ou na mesma sessão da letra parecida.
+
+Depois do treino, `metricas.json` traz `confusao`: a matriz do teste, o tamanho do teste por classe e os pares (real, previsto) acima de 1%, e o treino imprime um aviso por par. Com poucas amostras de teste por classe, uma taxa pequena pode ser acaso; confira `teste_por_classe`.
+
+#### Classe NENHUM
+
+A rede sempre escolhe uma classe, e com a mão em repouso uma frase poderia ser disparada. O vocabulário traz a classe `NENHUM` (comando sem texto) para isso. Grave-a com a mão relaxada em vários ângulos, a mão subindo e descendo, e as transições entre sinais, ao menos 200 amostras seguidas: `python src/coletar.py --sinalizador P01 --rotulos NENHUM,A,B`. Ela entra por padrão em `--rotulos`. O aplicativo não escreve nada ao vê-la e zera a confirmação em andamento. Se `NENHUM` não for gravada, ela não vira classe, e o modelo continua válido, mas sem proteção contra disparos com a mão em repouso. Uma `NENHUM` mal gravada (por exemplo, contendo uma pose de letra) reduz a acurácia das letras.
+
 Limitações dos sinais personalizados:
 
-* uma pose nova parecida com uma letra pode ser confundida com ela, e nada no projeto mede isso hoje: a acurácia geral esconde um par ruim. Se o sinal for gravado em sessão separada das letras, o modelo pode separá-los pela câmera ou pela luz, e não pela forma da mão; por isso a gravação conjunta;
-* a rede sempre escolhe uma classe: com a mão em repouso, uma frase pode ser disparada. Não há classe "nenhum sinal";
-* movimento não é reconhecido; o modelo avalia um quadro por vez;
+* uma pose nova parecida com uma letra pode ser confundida com ela. `conferir` e a matriz de confusão tornam a confusão visível, mas só dentro dos dados gravados. Se o sinal for gravado em sessão separada das letras, o modelo pode separá-los pela câmera ou pela luz, e não pela forma da mão, e a confusão só aparece ao vivo; por isso a gravação conjunta;
+* movimento não é reconhecido; o modelo avalia um quadro por vez. `pontos.velocidade_pulso` mede o movimento do pulso numa sequência de quadros, mas ainda não é usada pelo aplicativo, pois o limiar depende de calibração com câmera;
 * com poucas amostras do sinal novo, o preparo recusa o rótulo (mínimo de 200 seguidas para validação e teste);
-* a validação usa a mesma pessoa e a mesma sessão; só gravações de outras pessoas medem a confusão de verdade;
+* a validação usa a mesma pessoa e a mesma sessão, portanto `conferir` pode dar falso alívio; só gravações de outras pessoas medem a confusão de verdade;
 * nada disso foi testado com webcam nesta etapa.
 
 ### 2. Preparo
