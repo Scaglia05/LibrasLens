@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -94,6 +95,20 @@ class TestConjunto(unittest.TestCase):
     def test_recusa_gravar_na_pasta_real(self):
         with self.assertRaises(ValueError):
             sinteticos.gerar_conjunto(sequencias.RAIZ_PADRAO, reps=1, reps_nenhum=1)
+
+    def test_recusa_tambem_as_subpastas_da_pasta_real(self):
+        # proprio/P01 etc. ficam dentro de data/sequencias: dado sintético misturado a gravações reais.
+        # A "pasta real" é trocada por uma temporária: se a recusa falhasse, nada vazaria para a verdadeira
+        real = self.raiz.parent / "real"
+        with mock.patch.object(sequencias, "RAIZ_PADRAO", real):
+            for sub in (Path("proprio"), Path("proprio") / "P01", Path("suspeitas"), Path("arquivadas") / "x"):
+                with self.subTest(sub):
+                    with self.assertRaises(ValueError):
+                        sinteticos.gerar_conjunto(real / sub, reps=1, reps_nenhum=1)
+            self.assertFalse(real.exists())  # a recusa vem antes de criar qualquer coisa
+            # Pasta ao lado, de nome parecido, não é a real
+            sinteticos.gerar_conjunto(self.raiz.parent / "real_ao_lado", sinalizadores=("P01",), reps=1, reps_nenhum=1)
+            self.assertTrue((self.raiz.parent / "real_ao_lado" / "proprio").exists())
 
 
 if __name__ == "__main__":

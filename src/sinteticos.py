@@ -196,6 +196,13 @@ def gerar_meta(sinal, sinalizador, rep, subtipo=None, indice=0, largura=LARGURA,
     return meta
 
 
+def _dentro_da_pasta_real(raiz):
+    """True se `raiz` é a pasta das gravações reais ou qualquer subpasta dela (proprio/P01, ...)."""
+    real = Path(sequencias.RAIZ_PADRAO).resolve()
+    destino = Path(raiz).resolve()
+    return destino == real or real in destino.parents
+
+
 def gerar_conjunto(raiz, sinalizadores=("P01", "P02"), reps=30, reps_nenhum=None, semente=0,
                    formas=None, **opcoes):
     """Grava um conjunto sintético em `raiz` e devolve os caminhos.
@@ -205,8 +212,8 @@ def gerar_conjunto(raiz, sinalizadores=("P01", "P02"), reps=30, reps_nenhum=None
     própria a cada sinal. `opcoes` vai para `gerar_repeticao` (fps, ruido_px, ...).
     """
     raiz = Path(raiz)
-    if raiz.resolve() == Path(sequencias.RAIZ_PADRAO).resolve():
-        raise ValueError("Sintético não grava em data/sequencias (pasta das gravações reais).")
+    if _dentro_da_pasta_real(raiz):
+        raise ValueError("Sintético não grava em data/sequencias nem em suas subpastas (gravações reais).")
     reps_nenhum = 2 * reps if reps_nenhum is None else reps_nenhum
     formas = formas or {}
     rng = np.random.default_rng(semente)
