@@ -119,3 +119,8 @@ def remover(rotulo, personalizado=None):
 def estaticos(vocabulario):
     """Rótulos que podem ser gravados e reconhecidos, na ordem do arquivo."""
     return [r for r, item in vocabulario.items() if item["modo"] == "estatico"]
+
+
+def em_movimento(vocabulario):
+    """Itens registrados com modo movimento, que aguardam o modelo de sequências."""
+    return [item for item in vocabulario.values() if item["modo"] == "movimento"]

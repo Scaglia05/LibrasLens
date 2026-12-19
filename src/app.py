@@ -69,6 +69,14 @@ def falar_frase(texto):
 st.set_page_config(page_title="Libras Vision 2026", layout="wide")
 st.title("🤟 Tradutor Geométrico Inteligente")
 
+# Antes da checagem do modelo: o aviso vale mesmo sem modelo treinado
+pendentes = vocabulario.em_movimento(vocabulario.carregar())
+if pendentes:
+    st.sidebar.subheader("Sinais com movimento")
+    st.sidebar.caption("Aguardando modelo de sequências; ainda não são reconhecidos.")
+    for item in pendentes:
+        st.sidebar.markdown(f"- **{item['rotulo']}**: {item['texto']}")
+
 pasta_modelo = modelos.mais_recente()
 if pasta_modelo is None:
     st.error(
