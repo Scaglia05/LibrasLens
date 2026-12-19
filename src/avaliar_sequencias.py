@@ -202,6 +202,47 @@ def intervalos(caminhos, y, previsto, classes, n_boot=BOOTSTRAP, semente=SEMENTE
     return saida
 
 
+def detalhe_nenhum(classes, caminhos, subtipos, y, previsto):
+    """NENHUM por subtipo e por repetição: onde o classificador confunde "não é traço" com J ou Z.
+
+    Uma repetição de NENHUM pode render vários recortes, então a taxa por recorte e a por
+    repetição diferem; as duas saem. `como_traco` é a fração dos recortes avaliados (previsto >= 0)
+    lidos como J ou Z (None se nenhum foi avaliado); `repeticoes_com_erro` conta as repetições com
+    pelo menos um recorte assim. None se NENHUM não é uma das classes.
+    """
+    if ROTULO_NEGATIVO not in classes:
+        return None
+    alvo = classes.index(ROTULO_NEGATIVO)
+    linhas = np.flatnonzero(np.asarray(y) == alvo)
+    por_sub, por_rep = {}, {}
+    for i in linhas:
+        sub = por_sub.setdefault(str(subtipos[i]), {"reps": set(), "recortes": 0, "avaliados": 0, "erros": 0, "reps_erro": set()})
+        rep = por_rep.setdefault(caminhos[i], {"recortes": 0, "erro": False})
+        sub["reps"].add(caminhos[i])
+        sub["recortes"] += 1
+        rep["recortes"] += 1
+        if previsto[i] >= 0:
+            sub["avaliados"] += 1
+            if previsto[i] != alvo:
+                sub["erros"] += 1
+                sub["reps_erro"].add(caminhos[i])
+                rep["erro"] = True
+    por_subtipo = {
+        nome: {"repeticoes": len(d["reps"]), "recortes": d["recortes"],
+               "como_traco": _taxa(d["erros"], d["avaliados"]), "repeticoes_com_erro": len(d["reps_erro"])}
+        for nome, d in sorted(por_sub.items())
+    }
+    com_erro = sum(d["erro"] for d in por_rep.values())
+    por_repeticao = {
+        "repeticoes": len(por_rep),
+        "recortes_media": float(np.mean([d["recortes"] for d in por_rep.values()])) if por_rep else None,
+        "recortes_max": max((d["recortes"] for d in por_rep.values()), default=0),
+        "repeticoes_com_erro": int(com_erro),
+        "fracao_com_erro": _taxa(com_erro, len(por_rep)),
+    }
+    return {"por_subtipo": por_subtipo, "por_repeticao": por_repeticao}
+
+
 def _avisos(conjunto):
     avisos = []
     reps = {}
@@ -257,6 +298,7 @@ def avaliar(conjunto, modelo="logistica", n_dobras=prep.N_DOBRAS, semente=SEMENT
         "repeticoes": {s: len(r) for s, r in sorted(rep_por_sinal.items())},
         "sinalizadores": sorted(set(conjunto.sinalizadores)),
         "metricas": metricas,
+        "nenhum": detalhe_nenhum(conjunto.classes, conjunto.caminhos, conjunto.subtipos, conjunto.y, previsto),
         "intervalos_95": intervalos(conjunto.caminhos[avaliado], conjunto.y[avaliado], previsto[avaliado],
                                     conjunto.classes, n_boot, semente),
         "por_dobra": por_dobra,
@@ -301,6 +343,13 @@ def _imprimir(r):
     if m["nenhum_como_traco"] is not None:
         print(f"NENHUM previsto como traço: {_fmt(m['nenhum_como_traco'])} "
               f"(IC 95%: {_fmt_ic(r['intervalos_95'].get('nenhum_como_traco'))})")
+    if r.get("nenhum"):
+        print("NENHUM por subtipo (repetições, recortes, % lido como traço, repetições com erro):")
+        for nome, d in r["nenhum"]["por_subtipo"].items():
+            print(f"  {nome:<14} {d['repeticoes']:>4} {d['recortes']:>5} {_fmt(d['como_traco']):>7} {d['repeticoes_com_erro']:>4}")
+        pr = r["nenhum"]["por_repeticao"]
+        print(f"NENHUM por repetição: {pr['repeticoes_com_erro']} de {pr['repeticoes']} com algum recorte lido como traço "
+              f"({_fmt(pr['fracao_com_erro'])}); {_fmt(pr['recortes_media'])} recortes por repetição em média.")
     print("Matriz (linhas = real, colunas = previsto; ordem " + ", ".join(m["ordem_classes"]) + "):")
     for classe, linha in zip(m["ordem_classes"], m["matriz"]):
         print(f"  {classe:<8} {linha}")

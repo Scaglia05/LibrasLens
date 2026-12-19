@@ -179,6 +179,57 @@ class TestAvaliacao(Base):
         self.assertGreater(acc[8], acc[3] + 0.2)
 
 
+class TestNenhumDetalhado(Base):
+    def conjunto_falso(self):
+        # 3 repetições de NENHUM: a (parada) rende 1 recorte, b (solto) rende 3, c (solto) rende 1
+        caminhos = np.array(["a", "b", "b", "b", "c", "j1", "j2"], dtype=object)
+        sinais = np.array(["NENHUM"] * 5 + ["J", "J"], dtype=object)
+        subtipos = np.array(["parada", "solto", "solto", "solto", "solto", None, None], dtype=object)
+        y = np.array([1, 1, 1, 1, 1, 0, 0])
+        return caminhos, sinais, subtipos, y
+
+    def test_por_subtipo_e_por_repeticao(self):
+        caminhos, sinais, subtipos, y = self.conjunto_falso()
+        previsto = np.array([1, 0, 1, 1, 1, 0, 0])  # b: um recorte foi lido como J
+        d = aval.detalhe_nenhum(["J", "NENHUM"], caminhos, subtipos, y, previsto)
+        self.assertEqual(d["por_subtipo"]["parada"],
+                         {"repeticoes": 1, "recortes": 1, "como_traco": 0.0, "repeticoes_com_erro": 0})
+        self.assertEqual(d["por_subtipo"]["solto"],
+                         {"repeticoes": 2, "recortes": 4, "como_traco": 0.25, "repeticoes_com_erro": 1})
+        self.assertEqual(d["por_repeticao"]["repeticoes"], 3)
+        self.assertEqual(d["por_repeticao"]["recortes_max"], 3)
+        self.assertAlmostEqual(d["por_repeticao"]["recortes_media"], 5 / 3)
+        self.assertEqual(d["por_repeticao"]["repeticoes_com_erro"], 1)
+        self.assertAlmostEqual(d["por_repeticao"]["fracao_com_erro"], 1 / 3)
+
+    def test_recorte_nao_avaliado_fica_de_fora_da_taxa(self):
+        caminhos, sinais, subtipos, y = self.conjunto_falso()
+        previsto = np.array([1, -1, -1, -1, 1, 0, 0])  # dobra pulada: sem previsão para b
+        d = aval.detalhe_nenhum(["J", "NENHUM"], caminhos, subtipos, y, previsto)
+        self.assertEqual(d["por_subtipo"]["solto"]["recortes"], 4)
+        self.assertEqual(d["por_subtipo"]["solto"]["como_traco"], 0.0)  # só c foi avaliado
+
+    def test_sem_a_classe_nenhum_nao_ha_detalhe(self):
+        caminhos, sinais, subtipos, y = self.conjunto_falso()
+        self.assertIsNone(aval.detalhe_nenhum(["J", "Z"], caminhos, subtipos, y, y))
+
+    def test_vai_para_o_relatorio_e_para_a_tela(self):
+        self.gerar(reps=10, reps_nenhum=20)
+        c = prep.preparar(self.raiz)
+        r = aval.avaliar(c)
+        det = r["nenhum"]
+        # "parada" (só tremor) não rende segmento: de propósito, fica de fora dos recortes
+        self.assertTrue({"solto", "transicao", "entrada_saida"} <= set(det["por_subtipo"]))
+        self.assertTrue(set(det["por_subtipo"]) <= set(sequencias.SUBTIPOS_NENHUM))
+        self.assertEqual(sum(v["recortes"] for v in det["por_subtipo"].values()),
+                         r["metricas"]["por_classe"]["NENHUM"]["suporte"])
+        self.assertEqual(sum(v["repeticoes"] for v in det["por_subtipo"].values()), det["por_repeticao"]["repeticoes"])
+        codigo, texto = self.executar("--raiz", str(self.raiz))
+        self.assertEqual(codigo, 0, texto)
+        self.assertIn("NENHUM por subtipo", texto)
+        self.assertIn("entrada_saida", texto)
+
+
 class TestComando(Base):
     def test_sem_dados_mensagem_clara_e_nao_cria_pasta(self):
         codigo, texto = self.executar("--raiz", str(self.raiz))
