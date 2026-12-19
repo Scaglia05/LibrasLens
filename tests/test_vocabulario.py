@@ -1,4 +1,6 @@
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -38,6 +40,74 @@ class TestVocabulario(unittest.TestCase):
         for nome, itens in invalidos.items():
             with self.subTest(nome), self.assertRaises(ValueError):
                 vocabulario.validar(itens)
+
+
+class TestPersonalizados(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.arquivo = Path(self._tmp.name) / "sub" / "sinais.json"
+
+    def test_arquivo_ausente_devolve_so_a_base(self):
+        base = vocabulario.carregar(personalizado=self.arquivo)
+        self.assertEqual(len(base), 31)
+        self.assertFalse(self.arquivo.exists())
+
+    def test_junta_base_e_personalizados(self):
+        vocabulario.adicionar("OBRIGADO", " Obrigado ", personalizado=self.arquivo)
+        vocab = vocabulario.carregar(personalizado=self.arquivo)
+        self.assertIn("A", vocab)
+        self.assertEqual(vocab["OBRIGADO"], {"rotulo": "OBRIGADO", "texto": "Obrigado", "tipo": "frase", "modo": "estatico"})
+        self.assertIn("OBRIGADO", vocabulario.estaticos(vocab))
+
+    def test_modo_movimento_fica_fora_dos_estaticos(self):
+        vocabulario.adicionar("TCHAU", "Tchau", "movimento", self.arquivo)
+        vocab = vocabulario.carregar(personalizado=self.arquivo)
+        self.assertNotIn("TCHAU", vocabulario.estaticos(vocab))
+
+    def test_recusas_ao_adicionar(self):
+        vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=self.arquivo)
+        casos = {
+            "letra": ("A", "x"),
+            "comando": ("ESPACO", "x"),
+            "base frase": ("OLA", "x"),
+            "repetido": ("OBRIGADO", "x"),
+            "minuscula": ("obrigado", "x"),
+            "espaco": ("POR FAVOR", "x"),
+            "virgula": ("A,B", "x"),
+            "comeca com digito": ("1A", "x"),
+            "rotulo vazio": ("", "x"),
+            "texto vazio": ("NOVO", ""),
+            "texto so espacos": ("NOVO", "   "),
+        }
+        for nome, (rotulo, texto) in casos.items():
+            with self.subTest(nome), self.assertRaises(ValueError):
+                vocabulario.adicionar(rotulo, texto, personalizado=self.arquivo)
+        with self.assertRaises(ValueError):
+            vocabulario.adicionar("NOVO", "x", "parado", self.arquivo)
+        self.assertEqual(len(vocabulario.ler_personalizados(self.arquivo)), 1)
+
+    def test_arquivo_corrompido_cita_o_caminho(self):
+        self.arquivo.parent.mkdir()
+        self.arquivo.write_text("{ nao e json", encoding="utf-8")
+        with self.assertRaises(ValueError) as ctx:
+            vocabulario.carregar(personalizado=self.arquivo)
+        self.assertIn(str(self.arquivo), str(ctx.exception))
+
+    def test_arquivo_editado_a_mao_nao_redefine_a_base(self):
+        self.arquivo.parent.mkdir()
+        item = {"rotulo": "A", "texto": "Outra", "tipo": "letra", "modo": "estatico"}
+        self.arquivo.write_text(json.dumps([item]), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            vocabulario.carregar(personalizado=self.arquivo)
+
+    def test_remover(self):
+        vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=self.arquivo)
+        vocabulario.remover("OBRIGADO", self.arquivo)
+        self.assertNotIn("OBRIGADO", vocabulario.carregar(personalizado=self.arquivo))
+        for rotulo in ("A", "OBRIGADO", "NAO_EXISTE"):
+            with self.subTest(rotulo), self.assertRaises(ValueError):
+                vocabulario.remover(rotulo, self.arquivo)
 
 
 if __name__ == "__main__":

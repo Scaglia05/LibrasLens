@@ -4,9 +4,15 @@ O vocabulário é a única lista de rótulos aceitos. Um erro nele só apareceri
 depois da coleta, por isso a validação é rígida e feita na leitura.
 """
 import json
+import os
+import re
 from pathlib import Path
 
 CAMINHO = Path(__file__).resolve().parent / "vocabulario.json"
+# Sinais do grupo: arquivo à parte para o alfabeto versionado nunca ser editado por comando
+PERSONALIZADO = Path(__file__).resolve().parent.parent / "data" / "sinais_personalizados.json"
+# Sem espaço, vírgula ou minúscula: o rótulo vai em --rotulos e no CSV
+PADRAO_ROTULO = re.compile(r"[A-Z][A-Z0-9_]*")
 CAMPOS = ("rotulo", "texto", "tipo", "modo")
 TIPOS = ("letra", "comando", "frase")
 # "movimento" fica registrado, mas um quadro só não basta para reconhecê-lo
@@ -33,9 +39,78 @@ def validar(itens):
     return vocabulario
 
 
-def carregar(caminho=CAMINHO):
+def validar_rotulo(rotulo):
+    if not isinstance(rotulo, str) or not PADRAO_ROTULO.fullmatch(rotulo):
+        raise ValueError(f"Rótulo inválido: {rotulo!r}. Use maiúsculas, dígitos e _, começando por letra.")
+    return rotulo
+
+
+def ler_personalizados(caminho=None):
+    """Lista de itens do arquivo do grupo; arquivo ausente = lista vazia."""
+    caminho = Path(PERSONALIZADO if caminho is None else caminho)
+    if not caminho.exists():
+        return []
+    try:
+        with open(caminho, encoding="utf-8") as arquivo:
+            itens = json.load(arquivo)
+    except (OSError, ValueError) as erro:
+        raise ValueError(f"Não foi possível ler {caminho}: {erro}") from erro
+    if not isinstance(itens, list):
+        raise ValueError(f"{caminho} deve conter uma lista de sinais.")
+    return itens
+
+
+def carregar(caminho=CAMINHO, personalizado=None):
+    """Base versionada + sinais do grupo. A base nunca é redefinida."""
     with open(caminho, encoding="utf-8") as arquivo:
-        return validar(json.load(arquivo))
+        vocabulario = validar(json.load(arquivo))
+    arquivo_extra = Path(PERSONALIZADO if personalizado is None else personalizado)
+    vistos = set()
+    for item in ler_personalizados(arquivo_extra):
+        try:
+            validar([item])
+            validar_rotulo(item["rotulo"])
+            if item["rotulo"] in vocabulario or item["rotulo"] in vistos:
+                raise ValueError(f"Rótulo já existe: {item['rotulo']}")
+            if not item["texto"].strip():
+                raise ValueError(f"Texto vazio em {item['rotulo']}")
+        except ValueError as erro:
+            raise ValueError(f"{arquivo_extra}: {erro}") from erro
+        vistos.add(item["rotulo"])
+        vocabulario[item["rotulo"]] = item
+    return vocabulario
+
+
+def adicionar(rotulo, texto, modo="estatico", personalizado=None, caminho=CAMINHO):
+    """Grava um sinal novo (tipo frase) no arquivo do grupo e devolve o item."""
+    destino = Path(PERSONALIZADO if personalizado is None else personalizado)
+    validar_rotulo(rotulo)
+    if not isinstance(texto, str) or not texto.strip():
+        raise ValueError("O texto falado não pode ser vazio.")
+    # carregar() já recusa rótulo da base ou repetido, e arquivo corrompido
+    if rotulo in carregar(caminho, destino):
+        raise ValueError(f"Rótulo já existe: {rotulo}")
+    item = {"rotulo": rotulo, "texto": texto.strip(), "tipo": "frase", "modo": modo}
+    validar([item])
+    itens = ler_personalizados(destino) + [item]
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    # Escrita em arquivo temporário: queda no meio não corrompe a lista existente
+    temporario = destino.with_name(destino.name + ".tmp")
+    temporario.write_text(json.dumps(itens, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporario, destino)
+    return item
+
+
+def remover(rotulo, personalizado=None):
+    """Tira um sinal do arquivo do grupo. A checagem de sessões é de quem chama."""
+    destino = Path(PERSONALIZADO if personalizado is None else personalizado)
+    itens = ler_personalizados(destino)
+    restantes = [i for i in itens if i.get("rotulo") != rotulo]
+    if len(restantes) == len(itens):
+        raise ValueError(f"{rotulo} não é um sinal personalizado (o alfabeto e os comandos são fixos).")
+    temporario = destino.with_name(destino.name + ".tmp")
+    temporario.write_text(json.dumps(restantes, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporario, destino)
 
 
 def estaticos(vocabulario):
