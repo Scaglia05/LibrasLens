@@ -179,3 +179,33 @@ def carregar(caminho):
     except ValueError as erro:
         raise ValueError(f"{caminho}: {erro}") from erro
     return pontos.astype(np.float32, copy=False), t_ms.astype(np.int64, copy=False), meta
+
+
+def carregar_pasta(raiz=RAIZ_PADRAO):
+    """Lê todos os `.npz` de `raiz/proprio`; devolve [(caminho, pontos, t_ms, meta)] ordenado.
+
+    Lê só `proprio/`: outras pastas de `raiz` (como `suspeitas/`, com imagens) não são dados.
+    Pasta inexistente ou vazia dá lista vazia (quem chama explica que faltam gravações).
+    Um arquivo inválido, ou guardado na pasta de outro sinalizador ou sinal, é recusado:
+    todos os problemas vêm juntos num só ValueError, para corrigir de uma vez.
+    """
+    itens, problemas = [], []
+    for caminho in sorted((Path(raiz) / "proprio").glob("*/*/*.npz")):
+        try:
+            pontos, t_ms, meta = carregar(caminho)
+        except (ValueError, OSError) as erro:
+            # Nem toda recusa do NumPy cita o arquivo (ex.: não é .npz): o nome vem sempre
+            texto = str(erro)
+            problemas.append(texto if str(caminho) in texto else f"{caminho}: {texto}")
+            continue
+        # A pasta é parte do contrato: arquivo movido à mão para a pasta errada viraria rótulo trocado
+        if (caminho.parent.parent.name, caminho.parent.name) != (meta["sinalizador"], meta["sinal"]):
+            problemas.append(
+                f"{caminho}: pasta {caminho.parent.parent.name}/{caminho.parent.name} "
+                f"não confere com o meta ({meta['sinalizador']}/{meta['sinal']})."
+            )
+            continue
+        itens.append((caminho, pontos, t_ms, meta))
+    if problemas:
+        raise ValueError("Arquivos recusados:\n  " + "\n  ".join(problemas))
+    return itens
