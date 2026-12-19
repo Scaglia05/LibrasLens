@@ -2,6 +2,9 @@
 
   python src/sinais.py adicionar OBRIGADO "Obrigado"
   python src/sinais.py listar
+  python src/sinais.py editar OBRIGADO --texto "Muito obrigado"
+  python src/sinais.py arquivar OBRIGADO
+  python src/sinais.py restaurar OBRIGADO
   python src/sinais.py remover OBRIGADO
   python src/sinais.py conferir OBRIGADO
 
@@ -112,11 +115,19 @@ def linhas_confusao(rotulo, medida, corte=CORTE_CONFUSAO):
 
 
 def linhas_listagem(vocab):
-    """Linhas de texto da tabela de sinais, marcando os de movimento."""
+    """Linhas de texto da tabela de sinais, marcando os de movimento; arquivados vão à parte."""
     linhas = []
     for rotulo, item in vocab.items():
+        if vocabulario.arquivado(item):
+            continue
         nota = "" if item["modo"] == "estatico" else "  (movimento: aguardando modelo de sequências)"
         linhas.append(f"{rotulo:<14}{item['tipo']:<9}{item['texto']}{nota}")
+    guardados = vocabulario.arquivados(vocab)
+    if guardados:
+        linhas.append("")
+        linhas.append("Arquivados (fora do coletor, do treino e do app; `restaurar` os traz de volta):")
+        for rotulo in guardados:
+            linhas.append(f"{rotulo:<14}{vocab[rotulo]['tipo']:<9}{vocab[rotulo]['texto']}")
     return linhas
 
 
@@ -130,6 +141,13 @@ def ler_argumentos(argv=None):
     sub.add_parser("listar", help="mostra o alfabeto e os sinais personalizados")
     conf = sub.add_parser("conferir", help="mede se o sinal se confunde com outro já gravado")
     conf.add_argument("rotulo")
+    edi = sub.add_parser("editar", help="troca o texto falado de um sinal personalizado")
+    edi.add_argument("rotulo")
+    edi.add_argument("--texto", required=True, help="novo texto falado")
+    arq = sub.add_parser("arquivar", help="tira o sinal de uso sem apagar as gravações")
+    arq.add_argument("rotulo")
+    res = sub.add_parser("restaurar", help="traz de volta um sinal arquivado")
+    res.add_argument("rotulo")
     rem = sub.add_parser("remover", help="remove um sinal personalizado sem gravações")
     rem.add_argument("rotulo")
     return parser.parse_args(argv)
@@ -146,10 +164,22 @@ def executar(args, personalizado=None, legado=LEGADO, pasta_sessoes=DIR_SESSOES,
             else:
                 saida("Próximo passo: grave-o junto de algumas letras na mesma sessão:")
                 saida(f"  python src/coletar.py --sinalizador P01 --rotulos {item['rotulo']},A,B")
+        elif args.comando == "editar":
+            item = vocabulario.editar(args.rotulo, args.texto, personalizado)
+            saida(f"Sinal {item['rotulo']} agora diz {item['texto']!r}. As gravações não mudam.")
+        elif args.comando == "arquivar":
+            vocabulario.arquivar(args.rotulo, personalizado)
+            saida(f"Sinal {args.rotulo} arquivado. As gravações ficam; o preparo as ignora até `restaurar`.")
+            saida("Um modelo já treinado continua com a classe, mas o app a ignora; treine de novo para tirá-la.")
+        elif args.comando == "restaurar":
+            vocabulario.restaurar(args.rotulo, personalizado)
+            saida(f"Sinal {args.rotulo} restaurado.")
         elif args.comando == "conferir":
             vocab = vocabulario.carregar(personalizado=personalizado)
             if args.rotulo not in vocab:
                 raise ValueError(f"{args.rotulo} não está no vocabulário.")
+            if vocabulario.arquivado(vocab[args.rotulo]):
+                raise ValueError(f"{args.rotulo} está arquivado. Use `restaurar {args.rotulo}` antes de conferir.")
             medida = medir_confusao(args.rotulo, carregar_blocos(legado, pasta_sessoes))
             for linha in linhas_confusao(args.rotulo, medida):
                 saida(linha)

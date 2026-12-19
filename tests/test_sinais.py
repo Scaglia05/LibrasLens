@@ -90,6 +90,61 @@ class TestSinais(unittest.TestCase):
                 self.assertEqual(self.rodar("remover", rotulo), 1)
         self.assertIn("A", vocabulario.carregar(personalizado=self.pers))
 
+    def test_editar_pelo_comando_e_montador_usa_o_texto_novo(self):
+        import texto
+
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        self.legado.write_text("p0_x,label\n0.1,OBRIGADO\n", encoding="utf-8")
+        self.assertEqual(self.rodar("editar", "OBRIGADO", "--texto", "Muito obrigado"), 0)
+        # As gravações seguem lá: editar não mexe em dados
+        self.assertEqual(sinais.arquivos_com_rotulo("OBRIGADO", self.legado, self.sessoes), ["legado.csv"])
+        montador = texto.Montador(vocabulario.carregar(personalizado=self.pers))
+        for _ in range(texto.QUADROS_CONFIRMACAO + 1):
+            montador.observar("OBRIGADO")
+        self.assertEqual(montador.texto, "Muito obrigado")
+
+    def test_editar_recusas(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        for argv in (("editar", "A", "--texto", "x"), ("editar", "NENHUM", "--texto", "x"),
+                     ("editar", "OBRIGADO", "--texto", " "), ("editar", "NAOEXISTE", "--texto", "x")):
+            with self.subTest(argv):
+                self.assertEqual(self.rodar(*argv), 1)
+
+    def test_arquivar_listar_a_parte_e_restaurar(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        self.assertEqual(self.rodar("arquivar", "OBRIGADO"), 0)
+        self.saidas.clear()
+        self.rodar("listar")
+        linhas = self.saidas
+        indice = next(i for i, l in enumerate(linhas) if l.startswith("Arquivados"))
+        self.assertFalse(any("OBRIGADO" in l for l in linhas[:indice]))
+        self.assertTrue(any("OBRIGADO" in l for l in linhas[indice:]))
+        self.assertEqual(self.rodar("restaurar", "OBRIGADO"), 0)
+        self.saidas.clear()
+        self.rodar("listar")
+        self.assertFalse(any(l.startswith("Arquivados") for l in self.saidas))
+
+    def test_adicionar_de_arquivado_orienta_e_base_e_protegida(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        self.rodar("arquivar", "OBRIGADO")
+        self.assertEqual(self.rodar("adicionar", "OBRIGADO", "x"), 1)
+        self.assertIn("restaurar", self.saidas[-1])
+        for comando in ("arquivar", "restaurar"):
+            self.assertEqual(self.rodar(comando, "A"), 1)
+
+    def test_remover_arquivado_com_gravacao_segue_recusado(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        self.legado.write_text("p0_x,label\n0.1,OBRIGADO\n", encoding="utf-8")
+        self.rodar("arquivar", "OBRIGADO")
+        self.assertEqual(self.rodar("remover", "OBRIGADO"), 1)
+
+    def test_conferir_arquivado_orienta(self):
+        self.rodar("adicionar", "OBRIGADO", "Obrigado")
+        self.rodar("arquivar", "OBRIGADO")
+        self.assertEqual(self.rodar("conferir", "OBRIGADO"), 1)
+        self.assertIn("restaurar", self.saidas[-1])
+
+
     def test_arquivo_corrompido_da_erro_claro(self):
         self.pers.write_text("{ nao e json", encoding="utf-8")
         self.assertEqual(self.rodar("listar"), 1)
@@ -213,6 +268,70 @@ class TestFluxo(unittest.TestCase):
             for _ in range(texto.QUADROS_CONFIRMACAO + 1):
                 montador.observar("OBRIGADO")
             self.assertEqual(montador.texto, "A Obrigado")
+
+
+class TestArquivarNoPreparo(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.pasta = Path(temp.name)
+        self.pers = self.pasta / "pers.json"
+        self.sessoes = self.pasta / "sessoes"
+        self.sessoes.mkdir()
+        self.legado = self.pasta / "legado.csv"
+        self.legado.write_text(",".join(pontos.NOMES_COLUNAS + ["label"]) + "\n", encoding="utf-8")
+        vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=self.pers)
+
+    def gravar(self, rotulos):
+        import sessao
+        from datetime import datetime
+
+        valores = [0.0] * 63
+        valores[27] = 1.0
+        with sessao.Sessao("P01", self.sessoes, datetime(2026, 1, 1)) as s:
+            for rotulo in rotulos:
+                for _ in range(200):
+                    s.gravar(valores, rotulo, "Right", 640, 480)
+
+    def preparar(self, nome):
+        import contextlib
+        import io
+        import json
+        from unittest import mock
+
+        import preprocessar
+
+        destino = self.pasta / nome
+        with mock.patch.object(vocabulario, "PERSONALIZADO", self.pers):
+            with contextlib.redirect_stdout(io.StringIO()) as saida:
+                preprocessar.preparar_dados_pontos(self.legado, self.sessoes, destino)
+        classes = json.loads((destino / "classes.json").read_text(encoding="utf-8"))
+        tamanhos = {c: len(np.load(destino / f"X_{c}.npy")) for c in ("train", "val", "test")}
+        return classes, tamanhos, saida.getvalue()
+
+    def test_arquivar_e_restaurar_devolvem_as_mesmas_contagens(self):
+        self.gravar(["A", "B", "OBRIGADO"])
+        antes = self.preparar("antes")
+        self.assertEqual(antes[0], ["A", "B", "OBRIGADO"])
+
+        vocabulario.arquivar("OBRIGADO", self.pers)
+        durante = self.preparar("durante")
+        self.assertEqual(durante[0], ["A", "B"])
+        self.assertIn("OBRIGADO está arquivado", durante[2])
+        self.assertLess(sum(durante[1].values()), sum(antes[1].values()))
+        # As gravações ficam intactas
+        self.assertEqual(sinais.arquivos_com_rotulo("OBRIGADO", self.legado, self.sessoes), [next(self.sessoes.glob("*.csv")).name])
+
+        vocabulario.restaurar("OBRIGADO", self.pers)
+        depois = self.preparar("depois")
+        self.assertEqual(depois[:2], antes[:2])
+
+    def test_rotulo_desconhecido_segue_erro_com_arquivado_presente(self):
+        self.gravar(["A", "OBRIGADO", "DESCONHECIDO"])
+        vocabulario.arquivar("OBRIGADO", self.pers)
+        with self.assertRaises(ValueError) as ctx:
+            self.preparar("x")
+        self.assertIn("DESCONHECIDO", str(ctx.exception))
 
 
 if __name__ == "__main__":
