@@ -20,6 +20,7 @@ Convenção de tempo: `t_ms` estritamente crescente (o segmentador recusa o cont
 Um relógio grosso repete o ms, e um quadro atrasado volta no tempo: esses quadros são
 ignorados aqui, contados em `quadros_ignorados`, e nunca chegam ao segmentador.
 """
+import time
 from collections import deque, namedtuple
 
 import numpy as np
@@ -43,6 +44,12 @@ LIMIAR_DINAMICO = 0.9
 _FOLGA_BUFFER_MS = 200
 TRACO_MS = 1500  # quanto do traço o app mostra
 PONTOS_TRACO = (8, 20)
+
+def relogio_ms():
+    """Relógio monotônico em ms, o mesmo do coletor. O app o lê logo depois de `cap.read()`; fica aqui
+    para os testes trocarem o relógio sem mexer no `time` do resto do programa."""
+    return int(time.monotonic() * 1000)
+
 
 # rotulo: J, Z ou NENHUM; probabilidade: do melhor palpite (também no NENHUM por incerteza)
 Classificacao = namedtuple("Classificacao", "rotulo probabilidade inicio_ms fim_ms")
@@ -72,10 +79,16 @@ class Reconhecedor:
         self._largura = self._altura = None
         self.quadros_ignorados = 0
         self.ultimo = None  # última Classificacao, para mostrar na tela
+        self._ultimo_texto = "nenhum ainda"  # o evento mais recente, classificado ou descartado
 
     @property
     def estado(self):
         return None if self._segmentador is None else self._segmentador.estado
+
+    def resumo(self):
+        """(estado, último segmento) em texto, para a tela."""
+        estado = self.estado or "SÓ ESTÁTICO (sem modelo dinâmico)"
+        return estado, self._ultimo_texto
 
     # --- quadro a quadro ----------------------------------------------------------
     def processar(self, pontos, t_ms, largura, altura, estatico):
@@ -106,10 +119,19 @@ class Reconhecedor:
             resultado, motivo = self._classificar(seg)
             if resultado is None:
                 descartes.append(motivo)
+                self._ultimo_texto = f"descartado: {motivo}"
                 continue
             classificacoes.append(resultado)
             self.ultimo = resultado
+            self._ultimo_texto = f"{resultado.rotulo} ({resultado.probabilidade:.0%})"
             if resultado.rotulo != aval.ROTULO_NEGATIVO:
+                # Vocabulário editado depois do treino: a letra pode ter sumido ou sido arquivada
+                item = self.montador.vocabulario.get(resultado.rotulo)
+                if item is None or item.get("arquivado") is True:
+                    motivo = f"{resultado.rotulo} fora do vocabulário ou arquivado"
+                    descartes.append(motivo)
+                    self._ultimo_texto = f"descartado: {motivo}"
+                    continue
                 confirmados.append(self.montador.inserir(resultado.rotulo))
 
         tem_mao = bool(np.isfinite(p[:, :2]).all())

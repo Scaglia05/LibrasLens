@@ -217,6 +217,21 @@ class TestRuido(ComModelo):
         self.assertGreater(classes[0].probabilidade, 0.5)  # a probabilidade do melhor palpite fica visível
         self.assertEqual(self.montador.texto, "")
 
+    def test_classe_fora_do_vocabulario_ou_arquivada_nao_derruba_nem_digita(self):
+        for ajuste in ("fora", "arquivada"):
+            vocab = dict(self.vocab)
+            if ajuste == "fora":
+                del vocab["J"]
+            else:
+                vocab["J"] = dict(vocab["J"], arquivado=True)
+            self.montador = Espiao(vocab)
+            r = rec.Reconhecedor(self.montador, self.modelo)
+            pts, t = self.gesto("J", 2)
+            saidas = self.alimentar(r, pts, t)
+            self.assertEqual(self.montador.texto, "", ajuste)
+            self.assertEqual(self.montador.inseridos, [], ajuste)
+            self.assertEqual(len([d for s in saidas for d in s.descartes]), 1, ajuste)
+
     def test_nenhum_solto_nao_digita(self):
         for semente in range(5):
             r = self.novo()
@@ -288,6 +303,34 @@ class TestInterface(ComModelo):
         self.alimentar(r, pts, t)
         self.assertEqual(r.ultimo.rotulo, "Z")
         self.assertGreater(r.ultimo.probabilidade, rec.LIMIAR_DINAMICO)
+
+    def test_resumo_para_a_tela(self):
+        r = self.novo()
+        self.assertEqual(r.resumo(), (segmentador.PARADO, "nenhum ainda"))
+        pts, t = self.gesto("J", 2)
+        # Enquanto o traço corre: MOVENDO (alimenta até o segmentador confirmar o movimento)
+        i = 0
+        while r.estado != segmentador.MOVENDO and i < len(pts):
+            self.alimentar(r, pts[i:i + 1], t[i:i + 1])
+            i += 1
+        self.assertEqual(r.resumo()[0], segmentador.MOVENDO)
+        self.alimentar(r, pts[i:], t[i:])
+        estado, ultimo = r.resumo()
+        self.assertEqual(estado, segmentador.PARADO)
+        self.assertRegex(ultimo, r"^J \(\d+%\)$")
+
+    def test_resumo_mostra_o_descarte_mais_recente(self):
+        r = self.novo()
+        pts, t = self.gesto("J", 1)
+        desloc = np.linalg.norm((pts[:, 8, :2] - pts[0, 8, :2]) * [LARGURA, ALTURA], axis=1)
+        pts = pts.copy()
+        pts[int(np.argmax(desloc > 40.0)) + 9:] = np.nan
+        self.alimentar(r, pts, t)
+        self.assertTrue(r.resumo()[1].startswith("descartado: traço incompleto"))
+
+    def test_resumo_sem_modelo_dinamico(self):
+        r = self.novo(modelo=False)
+        self.assertIn("ESTÁTICO", r.resumo()[0])
 
     def test_traco_dos_ultimos_1500_ms(self):
         r = self.novo()
