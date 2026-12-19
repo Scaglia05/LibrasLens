@@ -1,6 +1,6 @@
 # LibrasLens: reconhecimento de sinais estáticos de Libras
 
-O LibrasLens captura a mão pela webcam, reconhece sinais estáticos da Língua Brasileira de Sinais (Libras) e monta um texto, que pode ser convertido em voz. O reconhecimento usa uma rede Multilayer Perceptron (MLP) sobre os pontos da mão detectados pelo MediaPipe Hands, um quadro por vez.
+O LibrasLens captura a mão pela webcam, reconhece sinais estáticos da Língua Brasileira de Sinais (Libras) e monta um texto, que pode ser convertido em voz. O reconhecimento dos sinais estáticos usa uma rede Multilayer Perceptron (MLP) sobre os pontos da mão detectados pelo MediaPipe Hands, um quadro por vez. As letras J e Z, que dependem de um traço no tempo, têm um reconhecedor próprio, descrito em "Letras com movimento (J e Z)"; esse reconhecedor foi implementado e testado com dados sintéticos, mas ainda não foi medido com câmera nem com pessoas.
 
 ## Equipe e orientação
 
@@ -14,6 +14,7 @@ O LibrasLens captura a mão pela webcam, reconhece sinais estáticos da Língua 
 2. **Normalização:** os pontos são centrados no pulso e divididos pela distância entre o pulso e a base do dedo médio. Isso reduz o efeito da posição na tela e da distância até a câmera.
 3. **Classificação:** uma MLP com camadas de 128, 64 e 32 neurônios, com `BatchNormalization` e `Dropout`, atribui o sinal.
 4. **Texto e voz:** o sinal é confirmado quando se repete com confiança acima de 98%. Após 7 segundos sem mão na imagem, o texto é lido pelo `gTTS`.
+5. **Letras com movimento:** a velocidade da mão decide, sem tecla de ativação, entre o MLP (mão parada) e o reconhecedor de traço (mão em movimento). Ver "Letras com movimento (J e Z)".
 
 ## Vocabulário
 
@@ -21,7 +22,7 @@ A base fixa (alfabeto e comandos) está em `src/vocabulario.json` e não pode se
 
 | Rótulo | Efeito no texto | Situação |
 | --- | --- | --- |
-| `A` a `Z` | acrescenta a letra | presente na base inicial |
+| `A` a `Z` | acrescenta a letra | presente na base inicial; `J` e `Z` são de movimento (reconhecidas pelo traço, não pelo MLP) |
 | `ESPACO` | acrescenta um espaço | presente na base inicial |
 | `APAGAR` | remove o último item (letra, espaço ou frase inteira) | presente na base inicial |
 | `NENHUM` | nenhum: mão em repouso; zera a confirmação em andamento | exige coleta e novo treino (ver "Classe NENHUM") |
@@ -30,7 +31,7 @@ A base fixa (alfabeto e comandos) está em `src/vocabulario.json` e não pode se
 
 Uma letra mantida diante da câmera se repete. Uma frase entra uma única vez e só se repete depois que a pose é desfeita.
 
-A classificação de cada sinal como estático ou com movimento é uma suposição do projeto e não foi validada por intérprete nem por referência de Libras.
+A classificação de cada sinal como estático ou com movimento é uma suposição do projeto e não foi validada por intérprete nem por referência de Libras. A forma do traço de `J` e de `Z` e a relação de `J` com `I` também não foram confirmadas com intérprete.
 
 ## Instalação
 
@@ -83,7 +84,7 @@ python src/sinais.py restaurar OBRIGADO
 python src/sinais.py remover OBRIGADO
 ```
 
-O rótulo usa maiúsculas, dígitos e `_`, começando por letra; não pode repetir um rótulo existente (as letras e os comandos são protegidos) e o texto falado não pode ser vazio (só os comandos da base, como `APAGAR` e `NENHUM`, são mudos). `--modo movimento` registra o sinal, mas ele só será reconhecido quando existir o modelo de sequências; hoje não é gravado nem reconhecido. `listar` mostra os sinais de movimento como "aguardando modelo de sequências", e o aplicativo os lista na barra lateral. `remover` recusa o sinal que já tem dados gravados na base inicial ou em `data/pontos/sessoes/`, e informa o arquivo; apague ou mova esse arquivo antes.
+O rótulo usa maiúsculas, dígitos e `_`, começando por letra; não pode repetir um rótulo existente (as letras e os comandos são protegidos) e o texto falado não pode ser vazio (só os comandos da base, como `APAGAR` e `NENHUM`, são mudos). `--modo movimento` registra o sinal, mas o único modelo de sequências existente reconhece apenas `J` e `Z`; os demais sinais de movimento não são gravados nem reconhecidos. `listar` mostra os sinais de movimento como "aguardando modelo de sequências", e o aplicativo os lista na barra lateral. `remover` recusa o sinal que já tem dados gravados na base inicial ou em `data/pontos/sessoes/`, e informa o arquivo; apague ou mova esse arquivo antes.
 
 Para corrigir ou desfazer sem perder dados:
 
@@ -120,7 +121,7 @@ A rede sempre escolhe uma classe, e com a mão em repouso uma frase poderia ser 
 Limitações dos sinais personalizados:
 
 * uma pose nova parecida com uma letra pode ser confundida com ela. `conferir` e a matriz de confusão tornam a confusão visível, mas só dentro dos dados gravados. Se o sinal for gravado em sessão separada das letras, o modelo pode separá-los pela câmera ou pela luz, e não pela forma da mão, e a confusão só aparece ao vivo; por isso a gravação conjunta;
-* movimento não é reconhecido; o modelo avalia um quadro por vez. `pontos.velocidade_pulso` mede o movimento do pulso numa sequência de quadros, mas ainda não é usada pelo aplicativo, pois o limiar depende de calibração com câmera;
+* movimento de sinais personalizados não é reconhecido (só `J` e `Z` têm reconhecedor de traço); o MLP avalia um quadro por vez. `pontos.velocidade_pulso` mede o movimento do pulso numa sequência de quadros, mas não é usada pelo aplicativo (o segmentador de movimento usa a velocidade do conjunto dos pontos);
 * com poucas amostras do sinal novo, o preparo recusa o rótulo (mínimo de 200 seguidas para validação e teste);
 * a validação usa a mesma pessoa e a mesma sessão, portanto `conferir` pode dar falso alívio; só gravações de outras pessoas medem a confusão de verdade;
 * nada disso foi testado com webcam nesta etapa.
@@ -149,6 +150,79 @@ streamlit run src/app.py
 
 O aplicativo abre o modelo completo mais recente de `models/`, sem edição de código. Ative o seletor "LIGAR SISTEMA". A voz exige acesso à internet; sem ele, o texto continua na tela.
 
+### Letras com movimento (J e Z)
+
+`J` e `Z` são definidas por um traço, e não por uma pose; por isso o vocabulário as marca como `movimento` e o MLP estático as ignora (um modelo antigo que ainda tenha essas classes é avisado na barra lateral). O reconhecedor delas é separado e, por ora, só existe com gravações próprias: o repositório não traz dados nem modelo dinâmico.
+
+#### Fluxo
+
+```powershell
+python src/coletar_sequencias.py --sinalizador P01 --rotulos J,Z --reps 30
+python src/coletar_sequencias.py --sinalizador P01 --rotulos NENHUM --subtipo solto --reps 30
+python src/analisar_sequencias.py pontos
+python src/analisar_sequencias.py suspeitas
+python src/analisar_sequencias.py pose
+python src/preparar_sequencias.py
+python src/avaliar_sequencias.py --saida relatorio.json
+python src/treinar_sequencias.py
+python src/medir_latencia.py
+streamlit run src/app.py
+```
+
+| Comando | O que faz |
+| --- | --- |
+| `coletar_sequencias.py` | grava repetições pela webcam. Argumentos: `--sinalizador` (obrigatório, `P01` a `P99`), `--rotulos`, `--subtipo` (obrigatório com `NENHUM`: `parada`, `entrada_saida`, `solto` ou `transicao`), `--reps` (padrão 30) e `--segundos` (padrão 3). Teclas: `C` inicia a contagem e a gravação, `A` aceita, `D` descarta e `ESC` encerra. Cada repetição aceita é salva na hora; uma barreira de qualidade reprova gravações com poucos quadros, mão ausente demais, taxa de quadros baixa ou sem movimento, e diz o motivo |
+| `analisar_sequencias.py pontos` | classifica os 21 pontos por energia de movimento e pela acurácia de cada ponto isolado, para escolher quais seguir (`--sessao-teste` deixa uma sessão de fora do ranking) |
+| `analisar_sequencias.py suspeitas` | lista traços distantes da mediana da classe ou errados na validação cruzada, com imagem em `data/sequencias/suspeitas/`; `--arquivar` move (nunca apaga) as repetições escolhidas, com o motivo |
+| `analisar_sequencias.py pose` | mostra a letra estática que o MLP vê na primeira e na última pose de cada traço (diagnóstico da relação de `J` com `I`) |
+| `preparar_sequencias.py` | recorta o gesto de cada repetição, monta os tensores e mostra o resumo e as dobras; não grava nada |
+| `avaliar_sequencias.py` | validação cruzada em 5 dobras por repetição inteira, com acurácia balanceada, recall e F1 por classe, matriz de confusão e intervalo de 95% por reamostragem de repetições. `--sessao-teste S` treina nas outras sessões e testa em `S`; `--por-sinalizador` deixa um sinalizador de fora por vez. O relatório lista avisos de otimismo |
+| `treinar_sequencias.py` | treina o classificador final com todas as repetições e salva em `models_seq/AAAAMMDD-HHMMSS/` (ver abaixo). Recusa treinar sem gravações de `NENHUM`. Não mede acerto: rode `avaliar_sequencias.py` antes |
+| `medir_latencia.py` | mede p50 e p95 por quadro de `hands.process`, do MLP estático e do reconhecedor dinâmico, e imprime a regra do limite de 50 ms para decidir sobre DLL, ONNX ou TFLite. Sem câmera usa entradas aleatórias (`--camera N` usa quadros reais) |
+
+#### Formato dos dados
+
+Um arquivo `.npz` por repetição, em `data/sequencias/proprio/<P01>/<SINAL>/<AAAAMMDD-HHMMSS>_r<NN>.npz`, aberto em modo exclusivo (nunca sobrescreve):
+
+* `pontos`: `float32` `[T, 21, 3]`, frações da imagem (x, y, z do MediaPipe Hands); quadro sem mão tem NaN nos 21 pontos;
+* `t_ms`: `int64` `[T]`, relógio monotônico em milissegundos, estritamente crescente;
+* `meta`: JSON com `versao_formato`, `layout` (`mao21`), `sinalizador`, `sinal`, `subtipo` (só em `NENHUM`), `rep`, `sessao`, `mao`, `data_hora`, `fps_medio`, `largura`, `altura`, `espelhado` (sempre 1, como nos sinais estáticos) e `versao_mediapipe`.
+
+Gravação e leitura recusam sequência com tempo que não cresce, quadro com NaN em só parte dos pontos ou `espelhado` diferente de 1. Os 21 pontos são sempre gravados; a escolha dos pontos seguidos (hoje 8, 20 e 0, uma hipótese) é configuração do preparo e nunca altera o arquivo bruto.
+
+`data/sequencias/` e `models_seq/` não são versionadas: contêm gravações de pessoas e modelos derivados delas. Cada pasta de `models_seq/` guarda `modelo.joblib` (pipeline do scikit-learn, com o padronizador dentro), `classes.json`, `config.json` (pontos, grade de tempo e constantes do segmentador usadas no treino) e `meta.json` (sinalizadores, repetições, versões e avisos). O arquivo `.joblib` é um pickle: abra apenas modelos gerados por você.
+
+#### Como o aplicativo decide
+
+1. A velocidade do conjunto dos 21 pontos (média dos 5 mais rápidos, em escalas da mão por segundo, numa janela de 150 ms) separa `PARADO` de `MOVENDO`, com histerese (entra acima de 0,8, sai abaixo de 0,4).
+2. `PARADO`: o MLP estático responde, como antes.
+3. `MOVENDO`: o MLP não é consultado e o texto recebe `NENHUM`, que zera a confirmação de uma pose em andamento.
+4. Quando o movimento termina (300 ms parado) e o gesto está completo, o trecho passa pelo mesmo preparo do treino e o modelo dinâmico responde `J`, `Z` ou `NENHUM`. Só probabilidade acima de 0,9 vira letra, e ela entra direto no texto, sem as 15 repetições dos sinais estáticos (`APAGAR` remove a letra normalmente).
+5. Um gesto incompleto (a mão saiu, ou passou de 4 s) é descartado, e o aplicativo mostra o motivo. Quadros com o mesmo milissegundo, ou que voltam no tempo, são ignorados.
+6. A janela exibida mostra o traço dos últimos 1,5 s (azul lento, vermelho rápido) e, ao lado do texto, o estado e o último segmento classificado. Sem modelo dinâmico em `models_seq/`, a barra lateral avisa e o aplicativo segue só com as letras estáticas.
+
+Todos os limiares acima (e os de qualidade da gravação) estão marcados `NAO_CALIBRADO` no código: são palpites razoáveis, nunca medidos com câmera e pessoas.
+
+#### Limites
+
+* Duas letras em sequência sem pausa de 300 ms entre elas viram um só segmento e uma é perdida.
+* Se a mão parada em `I` precede o traço de `J`, o `I` pode ser digitado antes; a medida está prevista no portão G3 e a correção, condicionada ao resultado, não foi implementada.
+* Terminar o traço numa pose estável por 16 quadros digita a letra estática correspondente depois do `J` ou do `Z`.
+* O resultado vale para quem gravou. Com um sinalizador, a validação não mede generalização, e os avisos do relatório e do treino dizem isso.
+* Dados sintéticos (`src/sinteticos.py`) provam a mecânica (formato, recorte, divisão, arbitragem, relógio) e não provam acerto com pessoas.
+* Comparação com GRU, LSTM e CNN 1D (passo 13 do plano) não foi implementada; só se justifica se a meta do portão G2 não for atingida.
+* Latência medida sem câmera nesta máquina, em 19/12/2026, com 100 quadros: `hands.process` sobre imagem aleatória, p50 16,7 ms e p95 17,5 ms (sem mão detectada, portanto subestimado); `modelo.predict` do MLP estático, p50 53,3 ms e p95 55,4 ms; reconhecedor dinâmico, p95 0,06 ms por quadro. A soma dos p95 (72,9 ms) passa do limite provisório de 50 ms, e o `modelo.predict` sozinho já o ultrapassa; uma chamada direta do modelo (`modelo(x, training=False)`) mediu p50 6,2 ms em teste avulso. Essa troca não foi aplicada nem avaliada no aplicativo.
+
+#### O que falta medir com câmera (portões)
+
+Nenhum dos itens abaixo foi verificado; o código está pronto para eles.
+
+1. **G1, gravação:** com a webcam, 3 repetições aceitas devem gerar 3 arquivos válidos, e fechar a janela no meio não pode perder as já gravadas.
+2. **G2, dados e validação:** gravar 30 repetições válidas de `J`, 30 de `Z` e 60 de `NENHUM` por sinalizador, com pelo menos 2 sinalizadores e uma segunda sessão em outro dia. Meta proposta: recall de `J` e de `Z` de pelo menos 90% e `NENHUM` previsto como `J` ou `Z` em no máximo 5%, com intervalo de 95%. Se não for atingida, o passo 13 passa a valer.
+3. **G3, aplicativo ao vivo:** 18 de 20 `J` e 18 de 20 `Z` digitados; nenhum `J` ou `Z` espúrio em 60 s de mão parada e em 60 s de movimentos soltos; `I` extra antes de `J` em até 2 de 20; acurácia do MLP estático nas 24 letras restantes com queda máxima de 1 ponto em relação à medida antes da mudança; latência p50 e p95 com a câmera, a mão à vista e o dinâmico ligado.
+4. **Calibração:** limiares do segmentador, probabilidade mínima do dinâmico, pontos seguidos e limite de 50 ms.
+5. **Intérprete:** confirmar a forma real de `J` e de `Z` e a relação de `J` com `I`.
+
 ### Testes
 
 ```powershell
@@ -165,7 +239,7 @@ Com a base inicial, o treino registrou acurácia de 100% na validação e no tes
 
 Outras limitações:
 
-* apenas sinais estáticos e uma mão; movimento, expressão facial e posição em relação ao corpo não são considerados;
+* uma mão; o movimento só é considerado para `J` e `Z` (e ainda sem medida com câmera); expressão facial e posição em relação ao corpo não são considerados;
 * a base inicial não registra qual mão foi usada; o uso com a outra mão não foi avaliado;
 * a rede sempre escolhe uma das classes, mesmo para uma pose que não é sinal; o limiar de 98% reduz, mas não elimina, falsas detecções.
 
@@ -174,7 +248,7 @@ Versões anteriores deste documento e o artigo abaixo descrevem uma etapa anteri
 ## Estrutura
 
 ```
-src/               aplicativo, coletor, sinais personalizados, preparo, treino e módulos comuns
+src/               aplicativo, coletores, sinais personalizados, preparo, treino, reconhecedor e módulos comuns
 tests/             testes automatizados
 data/pontos/       base inicial e, localmente, as sessões gravadas
 data/sinais_personalizados.json  sinais do grupo (gerado por sinais.py)
@@ -182,7 +256,9 @@ data/imagens/      imagens (não usadas pelos programas)
 data/letras/       CSVs por letra (não usados pelos programas)
 data/legado/       base anterior (não usada pelos programas)
 docs/              artigo, referências e planos
+data/sequencias/   gravações de J, Z e NENHUM (locais, fora do git)
 models/            modelos treinados (gerados, fora do git)
+models_seq/        modelos dinâmicos de J e Z (gerados, fora do git)
 data_ready/        dados preparados (gerados, fora do git)
 ```
 
