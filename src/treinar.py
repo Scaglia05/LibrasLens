@@ -1,22 +1,28 @@
 import numpy as np
 import datetime
 import os
+from pathlib import Path
 import matplotlib.pyplot as plt
 from tensorflow.keras.models import Sequential
 from tensorflow.keras.layers import Dense, Dropout, BatchNormalization
 from tensorflow.keras.optimizers import Adam
 from tensorflow.keras.callbacks import EarlyStopping, ReduceLROnPlateau
 
+# Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
+RAIZ = Path(__file__).resolve().parent.parent
+DIR_PRONTOS = RAIZ / "data_ready"
+DIR_MODELOS = RAIZ / "models"
+
 def treinar_modelo_mlp():
     print(f"🚀 Iniciando Treinamento de Landmarks - {datetime.datetime.now()}")
 
     # 1. CARREGAR DADOS PRÉ-PROCESSADOS
     try:
-        X_train = np.load('data_ready/X_train.npy')
-        X_test = np.load('data_ready/X_test.npy')
-        y_train = np.load('data_ready/y_train.npy')
-        y_test = np.load('data_ready/y_test.npy')
-        classes = np.load('classes.npy', allow_pickle=True)
+        X_train = np.load(DIR_PRONTOS / "X_train.npy")
+        X_test = np.load(DIR_PRONTOS / "X_test.npy")
+        y_train = np.load(DIR_PRONTOS / "y_train.npy")
+        y_test = np.load(DIR_PRONTOS / "y_test.npy")
+        classes = np.load(DIR_MODELOS / "classes.npy", allow_pickle=True)
     except FileNotFoundError:
         print("❌ Erro: Arquivos em 'data_ready/' não encontrados. Rode o pré-processamento primeiro.")
         return
@@ -67,9 +73,9 @@ def treinar_modelo_mlp():
     )
 
     # 6. SALVAMENTO
-    if not os.path.exists('models'): os.makedirs('models')
+    os.makedirs(DIR_MODELOS, exist_ok=True)
     data_str = datetime.datetime.now().strftime("%d_%m_%Y_%H_%M")
-    model_name = f'models/modelo_libras_pontos_{data_str}.h5'
+    model_name = str(DIR_MODELOS / f"modelo_libras_pontos_{data_str}.h5")
     model.save(model_name)
     
     print(f"✅ Modelo de Landmarks salvo: {model_name}")

@@ -38,3 +38,7 @@ temp.mp3
 *.npy
 *.pth
 *.h5
+
+# Gerados pelo pré-processamento e pela síntese de voz
+data_ready/
+frase.mp3

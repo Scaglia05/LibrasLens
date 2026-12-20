@@ -2,6 +2,7 @@ import sys
 import os
 import time
 import base64
+from pathlib import Path
 from types import ModuleType
 from gtts import gTTS
 import streamlit as st
@@ -20,15 +21,18 @@ except ImportError:
     mock_rv.ValidateProtobufRuntimeVersion = lambda *args, **kwargs: None
     sys.modules['google.protobuf.runtime_version'] = mock_rv
 
+# Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
+RAIZ = Path(__file__).resolve().parent.parent
+
 # --- 1. FUNÇÕES AUXILIARES ---
 
 @st.cache_resource
 def carregar_recursos():
     import tensorflow as tf
     # ATENÇÃO: Atualize para o nome do seu novo arquivo .h5 de pontos!
-    # modelo = tf.keras.models.load_model('models/modelo_libras_pontos_16_05_2026_17_32.h5') 
-    modelo = keras.models.load_model('models/modelo_libras_pontos_16_05_2026_17_32.h5')
-    classes = np.load('classes.npy', allow_pickle=True)
+    # modelo = tf.keras.models.load_model(RAIZ / "models" / "modelo_libras_pontos_16_05_2026_17_32.h5")
+    modelo = keras.models.load_model(RAIZ / "models" / "modelo_libras_pontos_16_05_2026_17_32.h5")
+    classes = np.load(RAIZ / "models" / "classes.npy", allow_pickle=True)
     return modelo, classes
 
 @st.cache_resource
@@ -43,8 +47,8 @@ def falar_frase(texto):
     if texto.strip():
         try:
             tts = gTTS(text=texto, lang='pt-br')
-            tts.save("frase.mp3")
-            with open("frase.mp3", "rb") as f:
+            tts.save(str(RAIZ / "frase.mp3"))
+            with open(RAIZ / "frase.mp3", "rb") as f:
                 data = f.read()
                 b64 = base64.b64encode(data).decode()
                 md = f"""<audio autoplay="true"><source src="data:audio/mp3;base64,{b64}" type="audio/mp3"></audio>"""
