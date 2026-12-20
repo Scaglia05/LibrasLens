@@ -1,102 +1,129 @@
-import cv2
-import numpy as np
-import os
-import winsound
-from pathlib import Path
-import mediapipe as mp
-import pandas as pd
+"""Coleta pontos da mão pela webcam, um CSV novo por execução (ver sessao.py).
 
-# --- CONFIGURAÇÕES DO PLANO 2.0 ---
-# Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
-RAIZ = Path(__file__).resolve().parent.parent
-DIR_DATASET = RAIZ / "data" / "pontos"
-# Landmarks são tão precisos que você precisa de BEM MENOS amostras que imagens
-AMOSTRAS_POR_LETRA = 500  
-COLUNAS = [f'p{i}_{e}' for i in range(21) for e in ['x', 'y', 'z']] + ['label']
+cv2, mediapipe e winsound são importados dentro de coletar(): assim a
+validação dos argumentos roda (e é testada) sem as dependências pesadas.
+"""
+import argparse
 
-# Inicialização MediaPipe
-mp_hands = mp.solutions.hands
-hands = mp_hands.Hands(
-    static_image_mode=False,
-    max_num_hands=1,
-    min_detection_confidence=0.7,
-    min_tracking_confidence=0.5
-)
-mp_drawing = mp.solutions.drawing_utils
+import vocabulario
+from pontos import extrair_mao
+from sessao import DIR_SESSOES, Sessao, validar_sinalizador
 
-def iniciar_coleta_pontos():
-    if not os.path.exists(DIR_DATASET):
-        os.makedirs(DIR_DATASET)
+AMOSTRAS_POR_ROTULO = 500
+JANELA = "COLETOR DE LANDMARKS"
+
+
+def ler_argumentos(argv=None):
+    """Recusa argumentos inválidos antes de abrir a câmera."""
+    parser = argparse.ArgumentParser(description="Coleta pontos da mão para o treino.")
+    parser.add_argument("--sinalizador", required=True, help="código de quem sinaliza: P01 a P99")
+    parser.add_argument("--rotulos", help="lista separada por vírgula (padrão: todos os estáticos)")
+    parser.add_argument("--amostras", type=int, default=AMOSTRAS_POR_ROTULO, help="amostras por rótulo")
+    args = parser.parse_args(argv)
+
+    try:
+        validar_sinalizador(args.sinalizador)
+    except ValueError as erro:
+        parser.error(str(erro))
+    if args.amostras <= 0:
+        parser.error("--amostras deve ser maior que zero.")
+
+    vocab = vocabulario.carregar()
+    if args.rotulos is None:
+        args.rotulos = vocabulario.estaticos(vocab)
+    else:
+        args.rotulos = [r.strip() for r in args.rotulos.split(",") if r.strip()]
+        if not args.rotulos:
+            parser.error("--rotulos está vazio.")
+        for rotulo in args.rotulos:
+            if rotulo not in vocab:
+                parser.error(f"Rótulo desconhecido: {rotulo}")
+            if vocab[rotulo]["modo"] != "estatico":
+                parser.error(f"{rotulo} tem movimento: um quadro não basta, não é gravado.")
+    return args
+
+
+def coletar(args, pasta=DIR_SESSOES):
+    import winsound
+
+    import cv2
+    import mediapipe as mp
+
+    mp_hands = mp.solutions.hands
+    mp_drawing = mp.solutions.drawing_utils
 
     cap = cv2.VideoCapture(0)
-    alfabeto = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ") + ["ESPACO", "APAGAR"]
-    indice_letra = 0
-    dados_totais = [] 
+    try:
+        # Conferido antes da sessão, para não deixar arquivo vazio
+        if not cap.isOpened():
+            print("Erro: câmera indisponível. Feche outros programas que a usem.")
+            return
 
-    print("🚀 COLETOR DE LANDMARKS (FOCO EM GEOMETRIA)")
-    print("Comandos: [C] Gravar | [P] Próxima Letra | [ESC] Sair e Salvar")
+        with Sessao(args.sinalizador, pasta) as sessao, mp_hands.Hands(
+            static_image_mode=False,
+            max_num_hands=1,
+            min_detection_confidence=0.7,
+            min_tracking_confidence=0.5,
+        ) as hands:
+            print(f"Gravando em: {sessao.caminho}")
+            print("Comandos: [C] Gravar | [P] Próximo rótulo | [ESC] Sair")
+            total = 0
+            encerrar = False
 
-    while indice_letra < len(alfabeto):
-        letra = alfabeto[indice_letra]
-        contagem = 0
-        gravando = False
+            for rotulo in args.rotulos:
+                contagem = 0
+                gravando = False
 
-        while contagem < AMOSTRAS_POR_LETRA:
-            sucesso, frame = cap.read()
-            if not sucesso: break
-            
-            frame = cv2.flip(frame, 1)
-            img_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            res = hands.process(img_rgb)
+                while contagem < args.amostras:
+                    sucesso, frame = cap.read()
+                    if not sucesso:
+                        print("Erro: a câmera parou de enviar imagens.")
+                        encerrar = True
+                        break
 
-            if res.multi_hand_landmarks:
-                hand_lms = res.multi_hand_landmarks[0]
-                # Desenha para você ver se o MediaPipe está estável
-                mp_drawing.draw_landmarks(frame, hand_lms, mp_hands.HAND_CONNECTIONS)
+                    # Espelhado como no app; o CSV registra espelhado=1
+                    frame = cv2.flip(frame, 1)
+                    altura, largura = frame.shape[:2]
+                    res = hands.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
 
-                if gravando:
-                    # EXTRAÇÃO MATEMÁTICA
-                    lista_pontos = []
-                    for lm in hand_lms.landmark:
-                        # Pegamos X, Y e Z (coordenadas normalizadas)
-                        lista_pontos.extend([lm.x, lm.y, lm.z])
-                    
-                    lista_pontos.append(letra) # A etiqueta/letra
-                    dados_totais.append(lista_pontos)
-                    contagem += 1
+                    if res.multi_hand_landmarks:
+                        hand_lms = res.multi_hand_landmarks[0]
+                        # Pontos calculados antes do desenho, para conferir a estabilidade
+                        mp_drawing.draw_landmarks(frame, hand_lms, mp_hands.HAND_CONNECTIONS)
 
-                    if contagem % 100 == 0: winsound.Beep(1000, 50)
+                        if gravando:
+                            mao = res.multi_handedness[0].classification[0].label
+                            sessao.gravar(extrair_mao(hand_lms), rotulo, mao, largura, altura)
+                            contagem += 1
+                            total += 1
+                            if contagem % 100 == 0:
+                                winsound.Beep(1000, 50)
 
-            # Interface Visual
-            cv2.rectangle(frame, (0, 0), (640, 80), (20, 20, 20), -1)
-            status = "🔴 GRAVANDO" if gravando else "⚪ PAUSADO (Aperte 'C')"
-            cv2.putText(frame, f"LETRA: {letra} | AMOSTRAS: {contagem}/{AMOSTRAS_POR_LETRA}", (15, 30), 1, 1.5, (255, 255, 0), 2)
-            cv2.putText(frame, status, (15, 60), 1, 1.2, (0, 255, 0), 2)
-            
-            cv2.imshow("COLETOR DE LANDMARKS - IA 2026", frame)
-            
-            key = cv2.waitKey(1) & 0xFF
-            if key == ord('c'): gravando = True
-            elif key == ord('p'): break 
-            elif key == 27: # ESC
-                salvar_dados(dados_totais)
-                cap.release()
-                cv2.destroyAllWindows()
-                return
+                    cv2.rectangle(frame, (0, 0), (640, 80), (20, 20, 20), -1)
+                    status = "GRAVANDO" if gravando else "PAUSADO (Aperte 'C')"
+                    cv2.putText(frame, f"{rotulo} | AMOSTRAS: {contagem}/{args.amostras}", (15, 30), 1, 1.5, (255, 255, 0), 2)
+                    cv2.putText(frame, status, (15, 60), 1, 1.2, (0, 255, 0), 2)
+                    cv2.imshow(JANELA, frame)
 
-        indice_letra += 1
-        winsound.Beep(1500, 200)
+                    tecla = cv2.waitKey(1) & 0xFF
+                    # Sem esta checagem, o próximo imshow recriaria a janela fechada no X
+                    if tecla == 27 or cv2.getWindowProperty(JANELA, cv2.WND_PROP_VISIBLE) < 1:
+                        encerrar = True
+                        break
+                    if tecla == ord("c"):
+                        gravando = True
+                    elif tecla == ord("p"):
+                        break
 
-    salvar_dados(dados_totais)
-    cap.release()
-    cv2.destroyAllWindows()
+                if encerrar:
+                    break
+                winsound.Beep(1500, 200)
 
-def salvar_dados(dados):
-    if dados:
-        df = pd.DataFrame(dados, columns=COLUNAS)
-        caminho = os.path.join(DIR_DATASET, 'dados_libras.csv')
-        df.to_csv(caminho, index=False)
-        print(f"✅ Base de dados salva: {caminho}")
+            print(f"{total} amostras gravadas em: {sessao.caminho}")
+    finally:
+        cap.release()
+        cv2.destroyAllWindows()
+
 
 if __name__ == "__main__":
-    iniciar_coleta_pontos()
+    coletar(ler_argumentos())
