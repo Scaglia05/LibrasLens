@@ -23,8 +23,11 @@ import cv2
 import numpy as np
 
 import modelos
+import reconhecedor
+import trajetoria
+import treinar_sequencias as tre
 import vocabulario
-from pontos import extrair_mao, normalizar
+from pontos import N_PONTOS, extrair_mao, normalizar
 from texto import Montador, sinal_do_quadro
 
 # Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
@@ -40,6 +43,30 @@ def carregar_recursos(pasta):
     classes = modelos.ler_classes(pasta, vocabulario.carregar())
     modelo = keras.models.load_model(Path(pasta) / "modelo.h5", compile=False)
     return modelo, classes
+
+# Pelo mesmo motivo: a pasta é parâmetro, e um treino novo de sequências não fica preso no cache
+@st.cache_resource
+def carregar_modelo_dinamico(pasta):
+    return tre.carregar_modelo_seq(pasta)
+
+def abrir_modelo_dinamico():
+    """(modelo, pasta, aviso): o modelo dinâmico mais recente de models_seq/, ou None com o motivo.
+
+    Sem ele, ou com ele ilegível, o app segue só com as letras estáticas: faltar um modelo
+    opcional não pode derrubar o que já funciona.
+    """
+    pasta = tre.mais_recente_seq()
+    if pasta is None:
+        return None, None, (
+            "Sem modelo dinâmico em models_seq/: as letras com movimento não são reconhecidas e o app "
+            "segue só com as estáticas. Grave e treine com `python src/coletar_sequencias.py` e "
+            "`python src/treinar_sequencias.py`."
+        )
+    try:
+        return carregar_modelo_dinamico(str(pasta)), pasta, None
+    # O joblib é um pickle: o arquivo ruim pode falhar de muitas formas (versão, corrupção)
+    except Exception as erro:
+        return None, None, f"Modelo dinâmico {pasta.name} ilegível, seguindo só com as estáticas: {erro}"
 
 @st.cache_resource
 def configurar_mediapipe():
@@ -71,7 +98,18 @@ st.title("🤟 Tradutor Geométrico Inteligente")
 
 # Antes da checagem do modelo: o aviso vale mesmo sem modelo treinado
 vocab_ativo = vocabulario.carregar()
-pendentes = vocabulario.em_movimento(vocab_ativo)
+modelo_seq, pasta_seq, aviso_seq = abrir_modelo_dinamico()
+if modelo_seq is None:
+    st.sidebar.warning(aviso_seq)
+# O que o modelo dinâmico reconhece deixa de ser "pendente"; os demais sinais de movimento seguem aguardando
+reconhecidas_pelo_traco = set(modelo_seq.classes) - {"NENHUM"} if modelo_seq else set()
+pendentes = [i for i in vocabulario.em_movimento(vocab_ativo) if i["rotulo"] not in reconhecidas_pelo_traco]
+if modelo_seq is not None:
+    st.sidebar.caption(
+        f"Modelo dinâmico em uso: {pasta_seq.name}. Letras pelo traço: {', '.join(sorted(reconhecidas_pelo_traco))}."
+    )
+    for aviso in modelo_seq.avisos:
+        st.sidebar.warning(aviso)
 if pendentes:
     st.sidebar.subheader("Sinais com movimento")
     st.sidebar.caption("Aguardando modelo de sequências; ainda não são reconhecidos.")
@@ -87,15 +125,15 @@ if pasta_modelo is None:
     st.stop()
 st.caption(f"Modelo em uso: {pasta_modelo.name}")
 
-# Sinal arquivado depois do treino: a rede ainda tem a classe, então o app a ignora.
+# Sinal arquivado ou virado movimento depois do treino: a rede ainda tem a classe, então o app a ignora.
 # Lido aqui, sem o TensorFlow, para o aviso aparecer antes de ligar o sistema
 try:
-    arquivadas = modelos.classes_arquivadas(modelos.ler_classes(pasta_modelo, vocab_ativo), vocab_ativo)
+    arquivadas = modelos.classes_ignoradas(modelos.ler_classes(pasta_modelo, vocab_ativo), vocab_ativo)
 except (OSError, ValueError):
     arquivadas = []  # o erro de verdade aparece ao ligar o sistema
 if arquivadas:
     st.sidebar.warning(
-        f"Sinais arquivados ignorados neste modelo: {', '.join(arquivadas)}. "
+        f"Sinais arquivados ou de movimento ignorados neste modelo: {', '.join(arquivadas)}. "
         "Treine de novo para tirá-los."
     )
 
@@ -114,6 +152,7 @@ with col_info:
     st.subheader("📝 Texto Montado")
     area_frase = st.empty()
     st.markdown("---")
+    area_estado = st.empty()
     if st.button("Limpar Tudo"):
         del st.session_state.montador
         st.rerun()
@@ -133,7 +172,10 @@ if run:
         st.error("Câmera indisponível. Feche outros programas que a usem e religue o sistema.")
         st.stop()
     tempo_ultima_mao = time.time()
-    ja_leu = True 
+    ja_leu = True
+    # Um reconhecedor por execução: o buffer e o segmentador recomeçam; o texto montado fica
+    reco = reconhecedor.Reconhecedor(montador, modelo_seq)
+    sem_mao = np.full((N_PONTOS, 3), np.nan)
 
     try:
         while run:
@@ -141,6 +183,9 @@ if run:
             if not ret:
                 st.error("A câmera parou de enviar imagens.")
                 break
+            # Relógio lido logo depois da leitura: o tempo do quadro é o da captura, sem o atraso do
+            # processamento (a velocidade do traço depende dele)
+            agora_ms = reconhecedor.relogio_ms()
 
             frame = cv2.flip(frame, 1)
             h, w, _ = frame.shape
@@ -153,23 +198,29 @@ if run:
 
                 hand_lms = results.multi_hand_landmarks[0]
                 mp_drawing.draw_landmarks(frame, hand_lms, mp_hands.HAND_CONNECTIONS)
+                bruto = extrair_mao(hand_lms)
+                pontos_quadro = np.array(bruto, dtype=np.float64).reshape(N_PONTOS, 3)
 
-                # Mesma extração e normalização do treino
-                input_ia = normalizar(extrair_mao(hand_lms))
+                # Só é chamada quando o reconhecedor permite (mão parada): em movimento o MLP não roda
+                def estatico(hand_lms=hand_lms, frame=frame, h=h):
+                    # Mesma extração e normalização do treino
+                    input_ia = normalizar(extrair_mao(hand_lms))
 
-                preds = modelo.predict(input_ia, verbose=0)
-                idx = np.argmax(preds)
-                confianca = preds[0][idx]
-                letra = classes[idx]
+                    preds = modelos.prever_um_quadro(modelo, input_ia)
+                    idx = np.argmax(preds)
+                    confianca = preds[0][idx]
+                    letra = classes[idx]
 
-                # Exigimos confiança alta pela precisão do modelo; NENHUM e arquivada zeram a contagem
-                sinal = sinal_do_quadro(letra, confianca, arquivadas)
-                if sinal and sinal != "NENHUM":
-                    cv2.putText(frame, f"SINAL: {sinal} ({confianca:.2%})", (50, h-50),
-                                cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 3)
-                montador.observar(sinal)
+                    # Exigimos confiança alta pela precisão do modelo; NENHUM e arquivada zeram a contagem
+                    sinal = sinal_do_quadro(letra, confianca, arquivadas)
+                    if sinal and sinal != "NENHUM":
+                        cv2.putText(frame, f"SINAL: {sinal} ({confianca:.2%})", (50, h-50),
+                                    cv2.FONT_HERSHEY_SIMPLEX, 1.2, (0, 255, 0), 3)
+                    return sinal
+
+                reco.processar(pontos_quadro, agora_ms, w, h, estatico)
             else:
-                montador.observar(None)
+                reco.processar(sem_mao, agora_ms, w, h, lambda: None)
                 tempo_ocioso = time.time() - tempo_ultima_mao
                 if tempo_ocioso > 7 and not ja_leu and montador.texto:
                     html_audio = falar_frase(montador.texto)
@@ -180,6 +231,11 @@ if run:
                     cv2.putText(frame, f"Lendo em: {int(7 - tempo_ocioso)}s", (50, 50), 
                                 cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
 
+            # Traço dos últimos 1,5 s: só na imagem exibida (os pontos já foram extraídos de img_rgb)
+            for xy, vel in reco.traco():
+                trajetoria.desenhar_traco(frame, xy, vel)
+            estado, ultimo = reco.resumo()
+            area_estado.markdown(f"**Estado:** {estado}  \n**Último segmento:** {ultimo}")
             area_frase.info(f"### {montador.texto}")
             FRAME_WINDOW.image(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
     finally:

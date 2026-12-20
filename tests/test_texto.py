@@ -97,6 +97,14 @@ class TestTexto(unittest.TestCase):
         self.assertEqual(f("OBRIGADO", 0.5, ["OBRIGADO"]), "NENHUM")
         self.assertEqual(f("OBRIGADO", 0.999, ["OBRIGADO"]), "NENHUM")
 
+    def test_sinal_do_quadro_j_ignorado_pelo_modelo_antigo(self):
+        import modelos
+
+        vocab = vocabulario.carregar()
+        ignoradas = modelos.classes_ignoradas(["A", "J"], vocab)
+        self.assertEqual(texto.sinal_do_quadro("J", 0.999, ignoradas), "NENHUM")
+        self.assertEqual(texto.sinal_do_quadro("A", 0.999, ignoradas), "A")
+
     def test_sinal_do_quadro_letras_comuns_seguem_o_limiar(self):
         f = texto.sinal_do_quadro
         for letra in ("A", "J", "Z"):
@@ -113,6 +121,31 @@ class TestTexto(unittest.TestCase):
             self.montador.observar(texto.sinal_do_quadro("A", 0.99, [])) is not None for _ in range(10)
         )
         self.assertEqual(confirmados, 0)
+
+    def test_inserir_letra_dinamica_entra_direto_sem_as_repeticoes(self):
+        self.assertEqual(self.montador.inserir("J"), "J")
+        self.assertEqual(self.montador.texto, "J")
+
+    def test_apagar_depois_de_j_remove_o_j(self):
+        for letra in ("O", "I"):
+            self.montador.adicionar(letra)
+        self.montador.inserir("J")
+        self.assertEqual(self.montador.texto, "OIJ")
+        self.quadros("APAGAR", 16)
+        self.assertEqual(self.montador.texto, "OI")
+
+    def test_inserir_zera_a_contagem_da_letra_estatica_em_andamento(self):
+        self.quadros("A", 10)
+        self.montador.inserir("Z")
+        # A contagem recomeça: faltam as 15 repetições inteiras, não 5
+        self.assertEqual(self.quadros("A", 15), 0)
+        self.assertEqual(self.quadros("A", 1), 1)
+        self.assertEqual(self.montador.texto, "ZA")
+
+    def test_inserir_rotulo_fora_do_vocabulario_e_recusado(self):
+        with self.assertRaises(ValueError):
+            self.montador.inserir("XYZ")
+        self.assertEqual(self.montador.itens, [])
 
 
 if __name__ == "__main__":
