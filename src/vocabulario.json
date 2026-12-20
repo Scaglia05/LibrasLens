@@ -27,6 +27,7 @@
   {"rotulo": "Z", "texto": "Z", "tipo": "letra", "modo": "estatico"},
   {"rotulo": "ESPACO", "texto": " ", "tipo": "comando", "modo": "estatico"},
   {"rotulo": "APAGAR", "texto": "", "tipo": "comando", "modo": "estatico"},
+  {"rotulo": "NENHUM", "texto": "", "tipo": "comando", "modo": "estatico"},
   {"rotulo": "EU_TE_AMO", "texto": "Eu te amo", "tipo": "frase", "modo": "estatico"},
   {"rotulo": "OLA", "texto": "Olá", "tipo": "frase", "modo": "movimento"},
   {"rotulo": "TUDO_BEM", "texto": "Tudo bem?", "tipo": "frase", "modo": "movimento"}

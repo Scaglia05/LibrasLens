@@ -41,6 +41,45 @@ class TestPontos(unittest.TestCase):
         esperado = np.array([((m - m[0]) / np.linalg.norm(m[9] - m[0])).flatten() for m in maos])
         np.testing.assert_allclose(pontos.normalizar(X), esperado, rtol=0, atol=1e-12)
 
+    def sequencia(self, passo, n=10, escala=1.0):
+        """Mão fixa de escala conhecida cujo pulso anda `passo` em x a cada quadro."""
+        mao = np.random.default_rng(5).random((21, 3))
+        mao = (mao - mao[0]) / np.linalg.norm(mao[9] - mao[0]) * escala
+        return np.array([mao + np.array([passo * i, 0, 0]) for i in range(n)])
+
+    def test_velocidade_mao_parada_e_zero(self):
+        self.assertEqual(pontos.velocidade_pulso(self.sequencia(0)), 0.0)
+
+    def test_velocidade_so_dos_dedos_e_zero(self):
+        quadros = self.sequencia(0)
+        quadros[:, 8, :] += np.linspace(0, 1, 10)[:, None]  # ponta do indicador anda; pulso não
+        self.assertEqual(pontos.velocidade_pulso(quadros), 0.0)
+
+    def test_velocidade_proporcional_ao_deslocamento(self):
+        v1 = pontos.velocidade_pulso(self.sequencia(0.1))
+        v2 = pontos.velocidade_pulso(self.sequencia(0.2))
+        self.assertAlmostEqual(v1, 0.1)
+        self.assertAlmostEqual(v2, 2 * v1)
+
+    def test_velocidade_nao_depende_da_distancia_da_camera(self):
+        # Mão duas vezes maior e passo duas vezes maior: mesmo movimento relativo
+        self.assertAlmostEqual(
+            pontos.velocidade_pulso(self.sequencia(0.1)),
+            pontos.velocidade_pulso(self.sequencia(0.2, escala=2.0)),
+        )
+
+    def test_velocidade_aceita_as_duas_formas_e_casos_de_borda(self):
+        q = self.sequencia(0.1)
+        self.assertAlmostEqual(pontos.velocidade_pulso(q.reshape(10, 63)), pontos.velocidade_pulso(q))
+        self.assertEqual(pontos.velocidade_pulso(q[:1]), 0.0)
+        self.assertEqual(pontos.velocidade_pulso(np.empty((0, 63))), 0.0)
+        with self.assertRaises(ValueError):
+            pontos.velocidade_pulso(np.zeros((5, 10)))
+        # Pontos 0 e 9 juntos: sem escala, não vira NaN
+        degenerada = np.zeros((4, 21, 3))
+        degenerada[:, 0, 0] = np.arange(4)
+        self.assertTrue(np.isfinite(pontos.velocidade_pulso(degenerada)))
+
 
 if __name__ == "__main__":
     unittest.main()

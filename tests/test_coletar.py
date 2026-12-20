@@ -12,13 +12,35 @@ RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "src"))
 
 import coletar  # noqa: E402
+import vocabulario  # noqa: E402
 
 
 class TestArgumentos(unittest.TestCase):
     def test_validos(self):
         args = coletar.ler_argumentos(["--sinalizador", "P01", "--rotulos", "A, EU_TE_AMO"])
         self.assertEqual((args.rotulos, args.amostras), (["A", "EU_TE_AMO"], 500))
-        self.assertEqual(len(coletar.ler_argumentos(["--sinalizador", "P01"]).rotulos), 29)
+        self.assertEqual(len(coletar.ler_argumentos(["--sinalizador", "P01"]).rotulos), 30)
+
+    def test_tipos(self):
+        base = ["--sinalizador", "P01"]
+        with tempfile.TemporaryDirectory() as pasta:
+            pers = Path(pasta) / "pers.json"
+            vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=pers)
+            # Arquivo temporário no lugar do real, que nunca é tocado
+            with mock.patch.object(vocabulario, "PERSONALIZADO", pers):
+                letras = coletar.ler_argumentos(base + ["--tipos", "letra"]).rotulos
+                self.assertEqual(len(letras), 26)
+                self.assertNotIn("OBRIGADO", letras)
+                self.assertEqual(coletar.ler_argumentos(base + ["--tipos", "frase"]).rotulos, ["EU_TE_AMO", "OBRIGADO"])
+                self.assertEqual(len(coletar.ler_argumentos(base).rotulos), 31)
+                self.assertEqual(
+                    coletar.ler_argumentos(base + ["--rotulos", "OBRIGADO", "--tipos", "frase,letra"]).rotulos,
+                    ["OBRIGADO"],
+                )
+                for argv in (["--tipos", "xyz"], ["--tipos", ","], ["--rotulos", "A", "--tipos", "frase"]):
+                    with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()):
+                        with self.assertRaises(SystemExit):
+                            coletar.ler_argumentos(base + argv)
 
     def test_invalidos(self):
         base = ["--sinalizador", "P01"]
@@ -34,6 +56,19 @@ class TestArgumentos(unittest.TestCase):
             with self.subTest(argv), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit):
                     coletar.ler_argumentos(argv)
+
+
+    def test_arquivado_sai_do_padrao_e_do_explicito(self):
+        with tempfile.TemporaryDirectory() as temp:
+            pers = Path(temp) / "pers.json"
+            vocabulario.adicionar("OBRIGADO", "Obrigado", personalizado=pers)
+            with mock.patch.object(vocabulario, "PERSONALIZADO", pers):
+                self.assertIn("OBRIGADO", coletar.ler_argumentos(["--sinalizador", "P01"]).rotulos)
+                vocabulario.arquivar("OBRIGADO", pers)
+                self.assertNotIn("OBRIGADO", coletar.ler_argumentos(["--sinalizador", "P01"]).rotulos)
+                with contextlib.redirect_stderr(io.StringIO()) as erro, self.assertRaises(SystemExit):
+                    coletar.ler_argumentos(["--sinalizador", "P01", "--rotulos", "OBRIGADO,A"])
+                self.assertIn("restaurar", erro.getvalue())
 
 
 def dubles(quadros_ate_fechar=None, falha_no_quadro=None, camera=True):

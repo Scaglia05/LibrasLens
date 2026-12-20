@@ -10,6 +10,21 @@ QUADROS_CONFIRMACAO = 15  # repetições do mesmo sinal, além da primeira
 QUADROS_SOLTAR = 5
 
 
+LIMIAR_CONFIANCA = 0.98  # a rede escolhe sempre uma classe: só confiança alta vira sinal
+
+
+def sinal_do_quadro(classe, confianca, arquivadas, limiar=LIMIAR_CONFIANCA):
+    """Decide o que o quadro entrega ao Montador.
+
+    NENHUM e classe arquivada valem "NENHUM" em qualquer confiança: a mão não está
+    mais mantendo a pose, então a contagem zera (com None ela seguiria, pois None
+    só tolera falha de detecção). Letra comum abaixo do limiar vira None.
+    """
+    if classe == "NENHUM" or classe in arquivadas:
+        return "NENHUM"
+    return classe if confianca > limiar else None
+
+
 class Montador:
     def __init__(self, vocabulario):
         self.vocabulario = vocabulario
@@ -18,6 +33,10 @@ class Montador:
         self._contagem = 0
         self._presa = None  # frase recém-inserida, ainda não solta
         self._fora = 0
+
+    def atualizar_vocabulario(self, vocabulario):
+        """Troca o vocabulário sem perder o texto: `itens` guarda só rótulos."""
+        self.vocabulario = vocabulario
 
     def observar(self, rotulo):
         """Recebe o sinal de um quadro (None se não houver um confiável).
@@ -31,6 +50,13 @@ class Montador:
             self._fora += 1
             if self._fora >= QUADROS_SOLTAR:
                 self._presa = None
+
+        # NENHUM é mão em repouso ou transição: não escreve nada e, ao contrário de
+        # None, interrompe a contagem, pois a pose confirmada deixou de ser mantida
+        if rotulo == "NENHUM":
+            self._ultimo = None
+            self._contagem = 0
+            return None
 
         # Quadro sem sinal não zera a contagem: tolera falhas curtas da detecção
         if rotulo is None:
@@ -48,7 +74,7 @@ class Montador:
         self._contagem = 0
         self.adicionar(rotulo)
         # A frase não se repete: segurar a pose diria a mesma coisa várias vezes
-        if self.vocabulario[rotulo]["tipo"] == "frase":
+        if self.vocabulario.get(rotulo, {}).get("tipo") == "frase":
             self._presa = rotulo
             self._fora = 0
         return rotulo
@@ -65,7 +91,10 @@ class Montador:
         texto = ""
         depois_de_frase = False
         for rotulo in self.itens:
-            item = self.vocabulario[rotulo]
+            item = self.vocabulario.get(rotulo)
+            # Rótulo removido do vocabulário depois de montado: some do texto, sem derrubar
+            if item is None:
+                continue
             frase = item["tipo"] == "frase"
             if (frase or depois_de_frase) and texto and not texto.endswith(" ") and item["texto"] != " ":
                 texto += " "

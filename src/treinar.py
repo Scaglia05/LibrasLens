@@ -15,6 +15,38 @@ DIR_PRONTOS = RAIZ / "data_ready"
 DIR_MODELOS = RAIZ / "models"
 
 SEMENTE = 42
+# Fração do rótulo real previsto como outro acima da qual o par é apontado
+CORTE_CONFUSAO = 0.01
+
+
+def analisar_confusao(y_real, y_previsto, classes, corte=CORTE_CONFUSAO):
+    """Matriz de confusão e pares (real, previsto) acima do corte, em tipos do JSON.
+
+    A acurácia geral esconde um par ruim: uma pose nova parecida com uma letra
+    pode errar quase sempre e ainda assim pesar pouco na média.
+    """
+    n = len(classes)
+    matriz = np.zeros((n, n), dtype=np.int64)
+    np.add.at(matriz, (np.asarray(y_real), np.asarray(y_previsto)), 1)
+    suporte = matriz.sum(axis=1)
+    pares = []
+    for i in range(n):
+        for j in range(n):
+            # Classe sem amostra no teste não tem taxa; fica fora em vez de dividir por zero
+            if i != j and suporte[i] and matriz[i, j] / suporte[i] > corte:
+                pares.append({
+                    "real": classes[i], "previsto": classes[j],
+                    "taxa": float(matriz[i, j] / suporte[i]),
+                    "amostras": int(matriz[i, j]), "teste_da_classe": int(suporte[i]),
+                })
+    pares.sort(key=lambda p: -p["taxa"])
+    return {
+        "classes": list(classes),
+        "matriz": matriz.tolist(),
+        "teste_por_classe": {c: int(suporte[i]) for i, c in enumerate(classes)},
+        "corte": corte,
+        "pares": pares,
+    }
 
 
 def treinar_modelo_mlp(dir_prontos=DIR_PRONTOS, dir_modelos=DIR_MODELOS):
@@ -93,6 +125,10 @@ def treinar_modelo_mlp(dir_prontos=DIR_PRONTOS, dir_modelos=DIR_MODELOS):
     perda_val, acuracia_val = model.evaluate(X_val, y_val, verbose=0)
     perda_teste, acuracia_teste = model.evaluate(X_test, y_test, verbose=0)
 
+    # Confusão no teste: mostra quais classes se misturam, que a média não mostra
+    previstos = np.argmax(model.predict(X_test, verbose=0), axis=1)
+    confusao = analisar_confusao(y_test, previstos, classes)
+
     # 6. SALVAMENTO
     # Modelo e classes na mesma pasta, para o app nunca combinar um par errado.
     # mkdir sem exist_ok: um treino nunca sobrescreve outro
@@ -106,12 +142,20 @@ def treinar_modelo_mlp(dir_prontos=DIR_PRONTOS, dir_modelos=DIR_MODELOS):
         "epocas": len(history.history["loss"]),
         "validacao": {"perda": float(perda_val), "acuracia": float(acuracia_val)},
         "teste": {"perda": float(perda_teste), "acuracia": float(acuracia_teste)},
+        "confusao": confusao,
     }
     (pasta / "metricas.json").write_text(json.dumps(metricas, indent=2), encoding="utf-8")
 
     print(f"✅ Modelo de Landmarks salvo em: {pasta}")
     print(f"📊 Validação: acurácia {acuracia_val:.4f} | perda {perda_val:.4f}")
     print(f"📊 Teste: acurácia {acuracia_teste:.4f} | perda {perda_teste:.4f}")
+    for par in confusao["pares"]:
+        print(
+            f"⚠️ Confusão: {par['real']} previsto como {par['previsto']} em {par['taxa']:.1%} "
+            f"({par['amostras']} de {par['teste_da_classe']} amostras de teste)."
+        )
+    if confusao["pares"]:
+        print("   Teste pequeno por classe exagera ou esconde confusão; veja 'teste_por_classe' em metricas.json.")
     print("⚠️ O teste vem das mesmas sessões do treino: não mede outra pessoa.")
 
     # 7. GRÁFICOS DE PERFORMANCE (Essencial para o Artigo)

@@ -35,3 +35,11 @@ def ler_classes(pasta, vocabulario):
             "Treine de novo ou atualize src/vocabulario.json."
         )
     return classes
+
+
+def classes_arquivadas(classes, vocabulario):
+    """Classes do modelo cujo sinal foi arquivado depois do treino.
+
+    O app as ignora com aviso: refazer o treino é o caminho, derrubar a tela não.
+    """
+    return [c for c in classes if c in vocabulario and vocabulario[c].get("arquivado") is True]
