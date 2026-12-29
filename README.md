@@ -51,6 +51,22 @@ Os comandos seguintes supõem o ambiente `.venv` ativado. Se o PowerShell bloque
 
 O repositório já contém a base inicial (`data/pontos/dados_libras.csv`), mas não contém modelo treinado. Para usar o aplicativo, execute os passos 2, 3 e 4; o passo 1 é necessário apenas para acrescentar dados.
 
+### Menu de gravação
+
+Grava, regrava e treina o alfabeto sem digitar comandos:
+
+```powershell
+python src/menu.py
+```
+
+A janela tem um quadrado para cada item: as 24 letras paradas, `ESPACO`, `APAGAR`, `NENHUM`, `J`, `Z` e `NENHUM` (movimento). Quadrado vivo indica item pendente; quadrado apagado, item gravado pelo sinalizador informado no alto (padrão `P01`). Um clique, após confirmação, abre a câmera para gravar somente aquele item; ao fechá-la, o menu volta.
+
+* Uma pose conta como gravada com 200 amostras seguidas ou mais (o coletor pede 500); `J`, `Z` e `NENHUM` (movimento), com 30 repetições. O subtipo de `NENHUM` (movimento) é escolhido no alto da janela (padrão `solto`).
+* Regravar não apaga arquivos, e a gravação anterior só é substituída se a nova ficar completa. Nos sinais de movimento, as repetições que não valem são movidas para `data/sequencias/arquivo/`.
+* "Regravar tudo" move as gravações do sinalizador para as subpastas `arquivo/` de `data/pontos/sessoes/` e de `data/sequencias/`.
+* "Treinar" é liberado com todos os quadrados gravados. Executa `preprocessar.py --sem-legado`, `treinar.py` e `treinar_sequencias.py`, e para no primeiro erro. A base inicial fica de fora; `EU_TE_AMO`, que não está no menu, só entra se for gravado pelo coletor.
+* "Abrir aplicativo" executa o Streamlit. Enquanto ele estiver aberto, os demais botões ficam desabilitados; "Parar" o encerra.
+
 ### 1. Coleta (opcional)
 
 ```powershell
@@ -68,7 +84,7 @@ Teclas, com a janela do coletor em foco: `C` grava, `P` passa ao próximo rótul
 
 Cada execução cria um arquivo novo em `data/pontos/sessoes/`, gravado linha a linha. Nenhum arquivo anterior é sobrescrito. Essa pasta não é versionada, por conter dados de pessoas; faça cópia de segurança. A coleta com outras pessoas depende de consentimento e, para fins de pesquisa, de avaliação ética.
 
-Grave ao menos 200 amostras seguidas de cada rótulo. Blocos menores vão somente para o treino, e o preparo é interrompido se algum rótulo ficar sem validação ou teste.
+Grave ao menos 200 amostras seguidas de cada rótulo. Sem nenhum bloco completo do rótulo, os blocos menores vão somente para o treino, e o preparo é interrompido se algum rótulo ficar sem validação ou teste.
 
 ### Sinais personalizados
 
@@ -132,7 +148,7 @@ Limitações dos sinais personalizados:
 python src/preprocessar.py
 ```
 
-Junta a base inicial às sessões e gera `data_ready/`. A divisão em treino, validação e teste (70/15/15) é feita por blocos de tempo, para cada arquivo e rótulo, com 15 quadros descartados antes da validação e antes do teste. Somente com a base inicial, o resultado é de 9.800 amostras de treino, 1.680 de validação, 1.680 de teste e 840 descartadas.
+Junta a base inicial às sessões e gera `data_ready/`. Com `--sem-legado`, usa somente as sessões. Entre as sessões, de cada par (sinalizador, rótulo) vale apenas o bloco mais recente com ao menos 200 amostras, de modo que regravar um sinal substitui a gravação anterior; um bloco incompleto não substitui um completo. A divisão em treino, validação e teste (70/15/15) é feita por blocos de tempo, para cada arquivo e rótulo, com 15 quadros descartados antes da validação e antes do teste. Somente com a base inicial, o resultado é de 9.800 amostras de treino, 1.680 de validação, 1.680 de teste e 840 descartadas.
 
 ### 3. Treino
 
@@ -251,7 +267,7 @@ Versões anteriores deste documento e o artigo abaixo descrevem uma etapa anteri
 ## Estrutura
 
 ```
-src/               aplicativo, coletores, sinais personalizados, preparo, treino, reconhecedor e módulos comuns
+src/               aplicativo, menu de gravação, coletores, sinais personalizados, preparo, treino, reconhecedor e módulos comuns
 tests/             testes automatizados
 data/pontos/       base inicial e, localmente, as sessões gravadas
 data/sinais_personalizados.json  sinais do grupo (gerado por sinais.py)
