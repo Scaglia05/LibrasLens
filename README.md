@@ -59,12 +59,13 @@ Grava, regrava e treina o alfabeto sem digitar comandos:
 python src/menu.py
 ```
 
-A janela tem um quadrado para cada item: as 24 letras paradas, `ESPACO`, `APAGAR`, `NENHUM`, `J`, `Z` e `NENHUM` (movimento). Quadrado vivo indica item pendente; quadrado apagado, item gravado pelo sinalizador informado no alto (padrão `P01`). Um clique, após confirmação, abre a câmera para gravar somente aquele item; ao fechá-la, o menu volta.
+A janela tem um quadrado para cada item: as 24 letras paradas, `ESPACO`, `APAGAR`, `NENHUM`, `J`, `Z` e `NENHUM` (movimento). Quadrado vivo indica item pendente; quadrado apagado, item gravado pelo sinalizador informado no alto (padrão `P01`; após digitar outro, pressione Enter). Um clique, após confirmação, abre a câmera para gravar somente aquele item; ao fechá-la, o menu volta. Se a câmera travar, "Parar" encerra o coletor sem fechar o menu.
 
-* Uma pose conta como gravada com 200 amostras seguidas ou mais (o coletor pede 500); `J`, `Z` e `NENHUM` (movimento), com 30 repetições. O subtipo de `NENHUM` (movimento) é escolhido no alto da janela (padrão `solto`).
-* Regravar não apaga arquivos, e a gravação anterior só é substituída se a nova ficar completa. Nos sinais de movimento, as repetições que não valem são movidas para `data/sequencias/arquivo/`.
-* "Regravar tudo" move as gravações do sinalizador para as subpastas `arquivo/` de `data/pontos/sessoes/` e de `data/sequencias/`.
-* "Treinar" é liberado com todos os quadrados gravados. Executa `preprocessar.py --sem-legado`, `treinar.py` e `treinar_sequencias.py`, e para no primeiro erro. A base inicial fica de fora; `EU_TE_AMO`, que não está no menu, só entra se for gravado pelo coletor.
+* Uma pose conta como gravada com 200 amostras seguidas ou mais (o coletor pede 500).
+* Nos sinais de movimento, contam somente as repetições utilizáveis, isto é, aquelas das quais o preparo do treino extrai um traço. `J` e `Z` pedem 30; `NENHUM` (movimento) pede 60 no total, somando os subtipos, escolhidos no alto da janela (padrão `solto`, até 30 por vez). A tela mostra o total e a contagem por subtipo, e cada gravação pede apenas o que falta. O subtipo `parada` (mão imóvel) não gera traço e, por isso, não soma ao total.
+* Regravar não apaga arquivos. Uma pose só substitui a anterior com ao menos 200 amostras. Um sinal de movimento é gravado em `data/sequencias/provisorio/` e só substitui o anterior quando as novas repetições ficam completas; até lá, a anterior continua valendo. Em `NENHUM` (movimento), a regravação substitui somente o subtipo escolhido. As repetições substituídas vão para `data/sequencias/arquivo/`.
+* "Regravar tudo" move as gravações do sinalizador para as subpastas `arquivo/` de `data/pontos/sessoes/` e de `data/sequencias/`. Se algum arquivo estiver aberto em outro programa, nada é movido.
+* "Treinar" é liberado com todos os quadrados gravados e usa somente o sinalizador informado. Executa `preprocessar.py --sem-legado --so-mais-recente --sinalizador P01`, `treinar.py` e `treinar_sequencias.py --sinalizador P01`, e para no primeiro erro. A base inicial fica de fora; `EU_TE_AMO`, que não está no menu, só entra se for gravado pelo coletor.
 * "Abrir aplicativo" executa o Streamlit. Enquanto ele estiver aberto, os demais botões ficam desabilitados; "Parar" o encerra.
 
 ### 1. Coleta (opcional)
@@ -84,7 +85,7 @@ Teclas, com a janela do coletor em foco: `C` grava, `P` passa ao próximo rótul
 
 Cada execução cria um arquivo novo em `data/pontos/sessoes/`, gravado linha a linha. Nenhum arquivo anterior é sobrescrito. Essa pasta não é versionada, por conter dados de pessoas; faça cópia de segurança. A coleta com outras pessoas depende de consentimento e, para fins de pesquisa, de avaliação ética.
 
-Grave ao menos 200 amostras seguidas de cada rótulo. Sem nenhum bloco completo do rótulo, os blocos menores vão somente para o treino, e o preparo é interrompido se algum rótulo ficar sem validação ou teste.
+Grave ao menos 200 amostras seguidas de cada rótulo. Blocos menores vão somente para o treino, e o preparo é interrompido se algum rótulo ficar sem validação ou teste.
 
 ### Sinais personalizados
 
@@ -148,7 +149,7 @@ Limitações dos sinais personalizados:
 python src/preprocessar.py
 ```
 
-Junta a base inicial às sessões e gera `data_ready/`. Com `--sem-legado`, usa somente as sessões. Entre as sessões, de cada par (sinalizador, rótulo) vale apenas o bloco mais recente com ao menos 200 amostras, de modo que regravar um sinal substitui a gravação anterior; um bloco incompleto não substitui um completo. A divisão em treino, validação e teste (70/15/15) é feita por blocos de tempo, para cada arquivo e rótulo, com 15 quadros descartados antes da validação e antes do teste. Somente com a base inicial, o resultado é de 9.800 amostras de treino, 1.680 de validação, 1.680 de teste e 840 descartadas.
+Junta a base inicial às sessões e gera `data_ready/`. Com `--sem-legado`, usa somente as sessões. Por padrão, todas as sessões somam. Com `--so-mais-recente`, usada pelo menu, de cada par (sinalizador, rótulo) vale apenas o bloco mais recente com ao menos 200 amostras, de modo que regravar um sinal substitui a gravação anterior; um bloco incompleto não substitui um completo. `--sinalizador P01` usa somente as sessões daquele código. A divisão em treino, validação e teste (70/15/15) é feita por blocos de tempo, para cada arquivo e rótulo, com 15 quadros descartados antes da validação e antes do teste. Somente com a base inicial, o resultado é de 9.800 amostras de treino, 1.680 de validação, 1.680 de teste e 840 descartadas.
 
 ### 3. Treino
 
@@ -193,7 +194,7 @@ streamlit run src/app.py
 | `analisar_sequencias.py pose` | mostra a letra estática que o MLP vê na primeira e na última pose de cada traço (diagnóstico da relação de `J` com `I`) |
 | `preparar_sequencias.py` | recorta o gesto de cada repetição, monta os tensores e mostra o resumo e as dobras; não grava nada |
 | `avaliar_sequencias.py` | validação cruzada em 5 dobras por repetição inteira, com acurácia balanceada, recall e F1 por classe, matriz de confusão e intervalo de 95% por reamostragem de repetições. `--sessao-teste S` treina nas outras sessões e testa em `S`; `--por-sinalizador` deixa um sinalizador de fora por vez. O relatório lista avisos de otimismo |
-| `treinar_sequencias.py` | treina o classificador final com todas as repetições e salva em `models_seq/AAAAMMDD-HHMMSS/` (ver abaixo). Recusa treinar sem gravações de `NENHUM`. Não mede acerto: rode `avaliar_sequencias.py` antes |
+| `treinar_sequencias.py` | treina o classificador final com todas as repetições e salva em `models_seq/AAAAMMDD-HHMMSS/` (ver abaixo). Recusa treinar sem gravações de `NENHUM`; `--sinalizador P01` usa somente as daquele código. Não mede acerto: rode `avaliar_sequencias.py` antes |
 | `medir_latencia.py` | mede p50 e p95 por quadro de `hands.process`, do MLP estático e do reconhecedor dinâmico, e imprime a regra do limite de 50 ms para decidir sobre DLL, ONNX ou TFLite. Sem câmera usa entradas aleatórias (`--camera N` usa quadros reais) |
 
 #### Formato dos dados
