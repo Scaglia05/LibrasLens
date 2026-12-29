@@ -19,7 +19,7 @@ de gravações de pessoas) com:
 O joblib é um pickle: só abra modelos gerados por você, nesta máquina.
 
 Uso: python src/treinar_sequencias.py [--raiz PASTA] [--pontos 8,20,0] [--modelo logistica|floresta]
-                                      [--destino PASTA]
+                                      [--destino PASTA] [--sinalizador P01]
 """
 import argparse
 import datetime
@@ -37,6 +37,7 @@ import avaliar_sequencias as aval
 import preparar_sequencias as prep
 import segmentador
 import sequencias
+from sessao import validar_sinalizador
 
 VERSAO = 1
 ARQUIVOS = ("modelo.joblib", "classes.json", "config.json", "meta.json")
@@ -207,6 +208,7 @@ def montar_parser():
                         help="pontos seguidos, separados por vírgula (padrão: %(default)s)")
     parser.add_argument("--modelo", choices=aval.MODELOS, default="logistica")
     parser.add_argument("--destino", default=str(DIR_MODELOS_SEQ), help="pasta dos modelos (padrão: %(default)s)")
+    parser.add_argument("--sinalizador", help="treina só com este código, P01 a P99 (padrão: todos)")
     return parser
 
 
@@ -215,10 +217,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         indices = prep.validar_pontos(args.pontos.split(","))
+        if args.sinalizador is not None:
+            validar_sinalizador(args.sinalizador)
     except ValueError as erro:
         parser.error(str(erro))
     try:
-        itens = sequencias.carregar_pasta(args.raiz)
+        itens = sequencias.carregar_pasta(args.raiz, args.sinalizador)
     except ValueError as erro:
         print(f"Erro: {erro}")
         return 1

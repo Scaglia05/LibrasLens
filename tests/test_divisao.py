@@ -75,11 +75,11 @@ class TestPreparo(unittest.TestCase):
         caminho.write_text("\n".join(linhas) + "\n", encoding="utf-8")
         return caminho
 
-    def preparar(self, legado, destino="saida"):
+    def preparar(self, legado, destino="saida", **opcoes):
         destino = self.pasta / destino
         saida = io.StringIO()
         with contextlib.redirect_stdout(saida):
-            preprocessar.preparar_dados_pontos(legado, self.sessoes, destino)
+            preprocessar.preparar_dados_pontos(legado, self.sessoes, destino, **opcoes)
         dados = {p.stem: np.load(p) for p in destino.glob("*.npy")}
         classes = json.loads((destino / "classes.json").read_text(encoding="utf-8"))
         return dados, classes, saida.getvalue()
@@ -118,10 +118,17 @@ class TestPreparo(unittest.TestCase):
         """Números de ordem (p1_x) que chegaram ao treino para um rótulo."""
         return dados["X_train"][dados["y_train"] == classes.index(rotulo), 3].astype(int).tolist()
 
-    def test_bloco_completo_mais_recente_substitui_o_anterior(self):
+    def test_por_padrao_todas_as_sessoes_somam(self):
         self.gravar([("A", 300), ("B", 200)])
         self.gravar([("A", 200)])
         dados, classes, texto = self.preparar(None)
+        self.assertEqual(self.primeiros(dados, classes, "A"), list(range(210)) + list(range(140)))
+        self.assertNotIn("substituíd", texto)
+
+    def test_bloco_completo_mais_recente_substitui_o_anterior(self):
+        self.gravar([("A", 300), ("B", 200)])
+        self.gravar([("A", 200)])
+        dados, classes, texto = self.preparar(None, so_recentes=True)
         # Só a regravação de A (200 -> 140 no treino); B, não regravado, continua
         self.assertEqual(self.primeiros(dados, classes, "A"), list(range(140)))
         self.assertEqual(len(self.primeiros(dados, classes, "B")), 140)
@@ -130,32 +137,41 @@ class TestPreparo(unittest.TestCase):
     def test_bloco_incompleto_nao_substitui_o_completo(self):
         self.gravar([("A", 200)])
         self.gravar([("A", 199)])
-        dados, classes, _ = self.preparar(None)
+        dados, classes, _ = self.preparar(None, so_recentes=True)
         self.assertEqual(self.primeiros(dados, classes, "A"), list(range(140)))
         self.assertEqual(len(dados["y_val"]), 15)
 
     def test_substituicao_e_por_sinalizador(self):
         self.gravar([("A", 200)])
         self.gravar([("A", 200)], sinalizador="P02")
-        dados, _, _ = self.preparar(None)
+        dados, _, _ = self.preparar(None, so_recentes=True)
         self.assertEqual(len(dados["y_train"]), 280)
 
     def test_sem_bloco_completo_os_curtos_continuam_no_treino(self):
         self.gravar([("A", 50)])
         self.gravar([("A", 60)])
-        dados, _, _ = self.preparar(self.legado([("A", 200)]))
+        dados, _, _ = self.preparar(self.legado([("A", 200)]), so_recentes=True)
         self.assertEqual(len(dados["y_train"]), 250)
+
+    def test_so_o_sinalizador_informado(self):
+        self.gravar([("A", 200)])
+        self.gravar([("A", 300), ("B", 200)], sinalizador="P02")
+        dados, classes, _ = self.preparar(None, sinalizador="P01")
+        self.assertEqual((classes, len(dados["y_train"])), (["A"], 140))
 
     def test_sem_legado_so_entram_as_sessoes(self):
         self.gravar([("A", 200)])
         _, classes, _ = self.preparar(None)
         self.assertEqual(classes, ["A"])
 
-    def test_linha_de_comando_so_exclui_o_legado_com_a_flag(self):
-        for argv, legado in (([], preprocessar.ARQUIVO_LEGADO), (["--sem-legado"], None)):
+    def test_linha_de_comando(self):
+        legado = preprocessar.ARQUIVO_LEGADO
+        casos = (([], legado, False, None),
+                 (["--sem-legado", "--so-mais-recente", "--sinalizador", "P02"], None, True, "P02"))
+        for argv, base, recentes, quem in casos:
             with mock.patch.object(preprocessar, "preparar_dados_pontos") as preparo:
                 preprocessar.main(argv)
-            preparo.assert_called_once_with(legado)
+            preparo.assert_called_once_with(base, so_recentes=recentes, sinalizador=quem)
 
     def test_bloco_curto_soma_no_treino_com_aviso(self):
         self.gravar([("A", 50)])

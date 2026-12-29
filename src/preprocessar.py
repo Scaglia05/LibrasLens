@@ -1,7 +1,8 @@
 """Prepara treino, validação e teste a partir do legado e das sessões.
 
-Entre sessões, regravar substitui: de cada (sinalizador, rótulo) vale só o bloco mais
-recente com pelo menos MINIMO_BLOCO amostras. A base legada não entra nessa regra.
+Por padrão, todas as sessões somam. Com `--so-mais-recente` (usada pelo menu), regravar
+substitui: de cada (sinalizador, rótulo) vale só o bloco mais recente com pelo menos
+MINIMO_BLOCO amostras. A base legada não entra nessa regra.
 
 Quadros vizinhos são quase iguais: sortear linhas colocaria cópias do treino
 no teste e a acurácia sairia falsa. Por isso a divisão é por tempo dentro de
@@ -18,7 +19,7 @@ import pandas as pd
 
 import vocabulario
 from pontos import N_VALORES, NOMES_COLUNAS, normalizar
-from sessao import DIR_SESSOES
+from sessao import DIR_SESSOES, validar_sinalizador
 
 # --- CONFIGURAÇÕES ---
 # Caminhos partem da raiz do projeto, para o script funcionar de qualquer pasta
@@ -65,17 +66,20 @@ def conferir(df, nome, colunas):
         raise ValueError(f"{nome}: há linha com campo vazio.")
 
 
-def carregar_blocos(legado, pasta_sessoes):
+def carregar_blocos(legado, pasta_sessoes, so_recentes=False, sinalizador=None):
     """Gera (arquivo, rótulo, pontos) só com sinais estáticos, sempre na mesma ordem.
 
-    `legado=None` deixa a base legada de fora.
+    `legado=None` deixa a base legada de fora; `sinalizador` limita as sessões a uma pessoa;
+    `so_recentes` faz a regravação substituir a anterior (ver `so_os_mais_recentes`).
     """
     vocab = vocabulario.carregar()
     estaticos = set(vocabulario.estaticos(vocab))
     # O nome da sessão começa por data e hora: ordenar por nome é determinístico
     fontes = [] if legado is None else [(Path(legado), False)]
-    fontes += [(c, True) for c in sorted(Path(pasta_sessoes).glob("*.csv"))]
-    # Os blocos das sessões só saem no fim: um arquivo posterior pode substituir um anterior
+    # O sinalizador é o fim do nome do arquivo (ver sessao.py)
+    padrao = f"*_{sinalizador}.csv" if sinalizador else "*.csv"
+    fontes += [(c, True) for c in sorted(Path(pasta_sessoes).glob(padrao))]
+    # Com `so_recentes`, os blocos das sessões só saem no fim: um arquivo posterior pode substituir um anterior
     das_sessoes = []
 
     for caminho, e_sessao in fontes:
@@ -105,7 +109,7 @@ def carregar_blocos(legado, pasta_sessoes):
             pontos = bloco[NOMES_COLUNAS].to_numpy(dtype=np.float64)
             if not np.isfinite(pontos).all():
                 raise ValueError(f"{caminho.name}: coordenada inválida em {rotulo}.")
-            if e_sessao:
+            if e_sessao and so_recentes:
                 # O sinalizador vem do nome do arquivo (ver sessao.py)
                 das_sessoes.append((caminho.stem.rsplit("_", 1)[-1], caminho.name, rotulo, pontos))
             else:
@@ -164,13 +168,14 @@ def dividir(blocos):
     return dados, classes, descartados
 
 
-def preparar_dados_pontos(legado=ARQUIVO_LEGADO, pasta_sessoes=DIR_SESSOES, destino=DIR_PRONTOS):
+def preparar_dados_pontos(legado=ARQUIVO_LEGADO, pasta_sessoes=DIR_SESSOES, destino=DIR_PRONTOS,
+                          so_recentes=False, sinalizador=None):
     print("🔍 Iniciando pré-processamento de Landmarks...")
     destino = Path(destino)
     # Se este preparo falhar, o treino não pode reaproveitar o anterior sem avisar
     (destino / "classes.json").unlink(missing_ok=True)
     # Nada é gravado antes de tudo ser validado
-    dados, classes, descartados = dividir(carregar_blocos(legado, pasta_sessoes))
+    dados, classes, descartados = dividir(carregar_blocos(legado, pasta_sessoes, so_recentes, sinalizador))
 
     destino.mkdir(parents=True, exist_ok=True)
     for nome, valores in dados.items():
@@ -190,8 +195,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Prepara treino, validação e teste.")
     parser.add_argument("--sem-legado", action="store_true",
                         help="usa só as sessões gravadas, sem a base inicial")
+    parser.add_argument("--so-mais-recente", action="store_true",
+                        help="de cada rótulo, só o bloco completo mais recente (regravar substitui)")
+    parser.add_argument("--sinalizador", help="usa só as sessões deste código (P01 a P99)")
     args = parser.parse_args(argv)
-    preparar_dados_pontos(None if args.sem_legado else ARQUIVO_LEGADO)
+    if args.sinalizador is not None:
+        try:
+            validar_sinalizador(args.sinalizador)
+        except ValueError as erro:
+            parser.error(str(erro))
+    preparar_dados_pontos(None if args.sem_legado else ARQUIVO_LEGADO,
+                          so_recentes=args.so_mais_recente, sinalizador=args.sinalizador)
 
 
 if __name__ == "__main__":

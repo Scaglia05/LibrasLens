@@ -195,8 +195,10 @@ def contar_arquivadas(raiz=RAIZ_PADRAO):
     return sum(1 for _ in (Path(raiz) / PASTA_ARQUIVADAS).rglob("*.npz"))
 
 
-def carregar_pasta(raiz=RAIZ_PADRAO):
+def carregar_pasta(raiz=RAIZ_PADRAO, sinalizador=None):
     """Lê todos os `.npz` de `raiz/proprio`; devolve [(caminho, pontos, t_ms, meta)] ordenado.
+
+    `sinalizador` lê só a pasta dele: arquivo de outra pessoa nem entra nem impede.
 
     Lê só `proprio/`: outras pastas de `raiz` (como `suspeitas/`, com imagens) não são dados.
     Pasta inexistente ou vazia dá lista vazia (quem chama explica que faltam gravações).
@@ -207,7 +209,7 @@ def carregar_pasta(raiz=RAIZ_PADRAO):
     """
     itens, problemas = [], []
     vistos = {}  # hash do conteúdo -> primeiro caminho
-    for caminho in sorted((Path(raiz) / "proprio").glob("*/*/*.npz")):
+    for caminho in sorted((Path(raiz) / "proprio").glob(f"{sinalizador or '*'}/*/*.npz")):
         try:
             pontos, t_ms, meta = carregar(caminho)
         except (ValueError, OSError) as erro:

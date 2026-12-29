@@ -227,6 +227,16 @@ class TestLinhaDeComando(Base):
         self.assertIn("só um sinalizador", saida)
         self.assertIn("avaliar_sequencias", saida)  # lembrete: salvar não é validar
 
+    def test_sinalizador_informado_e_o_unico_lido(self):
+        self.gerar(sinalizadores=("P01", "P02"))
+        # Arquivo quebrado de outra pessoa não pode impedir o treino de quem foi pedido
+        (self.raiz / "proprio" / "P02" / "J" / "lixo.npz").write_bytes(b"x")
+        codigo, saida = self.executar("--raiz", str(self.raiz), "--destino", str(self.destino),
+                                      "--sinalizador", "P01")
+        self.assertEqual(codigo, 0, saida)
+        meta = json.loads((tre.mais_recente_seq(self.destino) / "meta.json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["sinalizadores"], ["P01"])
+
     def test_pontos_invalidos_saem_pelo_parser(self):
         self.gerar()
         codigo, _ = self.executar("--raiz", str(self.raiz), "--destino", str(self.destino), "--pontos", "99")

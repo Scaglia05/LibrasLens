@@ -41,6 +41,12 @@ class TestArgumentos(unittest.TestCase):
         args = coletar_sequencias.ler_argumentos(BASE + ["--rotulos", "Z, J,Z,J ,"])
         self.assertEqual(args.rotulos, ["Z", "J"])
 
+    def test_raiz_de_gravacao(self):
+        args = coletar_sequencias.ler_argumentos(["--sinalizador", "P01"])
+        self.assertEqual(Path(args.raiz), sequencias.RAIZ_PADRAO)
+        args = coletar_sequencias.ler_argumentos(["--sinalizador", "P01", "--raiz", "outra"])
+        self.assertEqual(args.raiz, "outra")
+
     def test_invalidos(self):
         invalidos = [
             [],

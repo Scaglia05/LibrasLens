@@ -39,6 +39,8 @@ def ler_argumentos(argv=None):
     parser.add_argument("--subtipo", help=f"obrigatório com {ROTULO_NEGATIVO}: {', '.join(sequencias.SUBTIPOS_NENHUM)}")
     parser.add_argument("--reps", type=int, default=REPETICOES, help="repetições aceitas por rótulo")
     parser.add_argument("--segundos", type=float, default=SEGUNDOS, help="duração de cada gravação")
+    parser.add_argument("--raiz", default=str(sequencias.RAIZ_PADRAO),
+                        help="pasta onde gravar; o menu usa uma provisória ao regravar (padrão: %(default)s)")
     args = parser.parse_args(argv)
 
     try:
@@ -248,4 +250,5 @@ def coletar(args, raiz=sequencias.RAIZ_PADRAO, relogio=None):
 
 
 if __name__ == "__main__":
-    coletar(ler_argumentos())
+    argumentos = ler_argumentos()
+    coletar(argumentos, argumentos.raiz)
