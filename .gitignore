@@ -39,6 +39,14 @@ temp.mp3
 *.pth
 *.h5
 
-# Gerados pelo pré-processamento e pela síntese de voz
+# Gerados pelo pré-processamento, pelo treino e pela síntese de voz
+models/
 data_ready/
 frase.mp3
+
+# Sessoes de coleta: dado de pessoas, fica so na maquina
+data/pontos/sessoes/
+
+# Sequencias de letras com movimento (J e Z): dado de pessoas e modelos dinamicos, so na maquina
+data/sequencias/
+models_seq/
