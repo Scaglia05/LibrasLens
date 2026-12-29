@@ -1,9 +1,13 @@
 """Prepara treino, validação e teste a partir do legado e das sessões.
 
+Entre sessões, regravar substitui: de cada (sinalizador, rótulo) vale só o bloco mais
+recente com pelo menos MINIMO_BLOCO amostras. A base legada não entra nessa regra.
+
 Quadros vizinhos são quase iguais: sortear linhas colocaria cópias do treino
 no teste e a acurácia sairia falsa. Por isso a divisão é por tempo dentro de
 cada bloco (arquivo, rótulo), com uma folga entre os conjuntos.
 """
+import argparse
 import io
 import json
 import sys
@@ -62,11 +66,17 @@ def conferir(df, nome, colunas):
 
 
 def carregar_blocos(legado, pasta_sessoes):
-    """Gera (arquivo, rótulo, pontos) só com sinais estáticos, sempre na mesma ordem."""
+    """Gera (arquivo, rótulo, pontos) só com sinais estáticos, sempre na mesma ordem.
+
+    `legado=None` deixa a base legada de fora.
+    """
     vocab = vocabulario.carregar()
     estaticos = set(vocabulario.estaticos(vocab))
     # O nome da sessão começa por data e hora: ordenar por nome é determinístico
-    fontes = [(Path(legado), False)] + [(c, True) for c in sorted(Path(pasta_sessoes).glob("*.csv"))]
+    fontes = [] if legado is None else [(Path(legado), False)]
+    fontes += [(c, True) for c in sorted(Path(pasta_sessoes).glob("*.csv"))]
+    # Os blocos das sessões só saem no fim: um arquivo posterior pode substituir um anterior
+    das_sessoes = []
 
     for caminho, e_sessao in fontes:
         if e_sessao:
@@ -95,7 +105,29 @@ def carregar_blocos(legado, pasta_sessoes):
             pontos = bloco[NOMES_COLUNAS].to_numpy(dtype=np.float64)
             if not np.isfinite(pontos).all():
                 raise ValueError(f"{caminho.name}: coordenada inválida em {rotulo}.")
-            yield caminho.name, rotulo, pontos
+            if e_sessao:
+                # O sinalizador vem do nome do arquivo (ver sessao.py)
+                das_sessoes.append((caminho.stem.rsplit("_", 1)[-1], caminho.name, rotulo, pontos))
+            else:
+                yield caminho.name, rotulo, pontos
+
+    yield from so_os_mais_recentes(das_sessoes)
+
+
+def so_os_mais_recentes(blocos):
+    """De cada (sinalizador, rótulo) com bloco completo, fica só o completo mais recente.
+
+    Um bloco incompleto (gravação interrompida) não substitui um completo. Sem nenhum
+    completo, os curtos seguem todos, como antes, e somam no treino.
+    """
+    # A ordem de entrada é a do nome do arquivo (data e hora): o último completo vence
+    vence = {(quem, rotulo): nome for quem, nome, rotulo, pontos in blocos if len(pontos) >= MINIMO_BLOCO}
+    for quem, nome, rotulo, pontos in blocos:
+        escolhido = vence.get((quem, rotulo), nome)
+        if escolhido != nome:
+            print(f"⚠️ {nome}: {rotulo} de {quem} substituído por {escolhido}, ignorado.")
+            continue
+        yield nome, rotulo, pontos
 
 
 def dividir(blocos):
@@ -154,8 +186,16 @@ def preparar_dados_pontos(legado=ARQUIVO_LEGADO, pasta_sessoes=DIR_SESSOES, dest
     print("🚀 Dados salvos em 'data_ready/'. Pronto para o Treinamento!")
 
 
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Prepara treino, validação e teste.")
+    parser.add_argument("--sem-legado", action="store_true",
+                        help="usa só as sessões gravadas, sem a base inicial")
+    args = parser.parse_args(argv)
+    preparar_dados_pontos(None if args.sem_legado else ARQUIVO_LEGADO)
+
+
 if __name__ == "__main__":
     try:
-        preparar_dados_pontos()
+        main()
     except (FileNotFoundError, ValueError) as erro:
         sys.exit(f"❌ Erro: {erro}")

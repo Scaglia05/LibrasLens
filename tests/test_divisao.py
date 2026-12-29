@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -57,10 +58,10 @@ class TestPreparo(unittest.TestCase):
         self.sessoes.mkdir()
         self.quando = datetime(2026, 1, 2, 3, 4, 5)
 
-    def gravar(self, blocos, espelhado=1):
+    def gravar(self, blocos, espelhado=1, sinalizador="P01"):
         """Cria uma sessão com [(rotulo, quantidade)]."""
         self.quando += timedelta(seconds=1)
-        with sessao.Sessao("P01", self.sessoes, self.quando) as s:
+        with sessao.Sessao(sinalizador, self.sessoes, self.quando) as s:
             for rotulo, quantidade in blocos:
                 for i in range(quantidade):
                     s.gravar(amostra(i), rotulo, "Right", 640, 480, espelhado)
@@ -112,6 +113,49 @@ class TestPreparo(unittest.TestCase):
         self.assertEqual(ordens("val", "A"), list(range(365, 425)) + list(range(155, 170)))
         self.assertEqual(ordens("test", "A"), list(range(440, 500)) + list(range(185, 200)))
         self.assertEqual(ordens("val", "EU_TE_AMO"), list(range(225, 255)))
+
+    def primeiros(self, dados, classes, rotulo):
+        """Números de ordem (p1_x) que chegaram ao treino para um rótulo."""
+        return dados["X_train"][dados["y_train"] == classes.index(rotulo), 3].astype(int).tolist()
+
+    def test_bloco_completo_mais_recente_substitui_o_anterior(self):
+        self.gravar([("A", 300), ("B", 200)])
+        self.gravar([("A", 200)])
+        dados, classes, texto = self.preparar(None)
+        # Só a regravação de A (200 -> 140 no treino); B, não regravado, continua
+        self.assertEqual(self.primeiros(dados, classes, "A"), list(range(140)))
+        self.assertEqual(len(self.primeiros(dados, classes, "B")), 140)
+        self.assertIn("substituíd", texto)
+
+    def test_bloco_incompleto_nao_substitui_o_completo(self):
+        self.gravar([("A", 200)])
+        self.gravar([("A", 199)])
+        dados, classes, _ = self.preparar(None)
+        self.assertEqual(self.primeiros(dados, classes, "A"), list(range(140)))
+        self.assertEqual(len(dados["y_val"]), 15)
+
+    def test_substituicao_e_por_sinalizador(self):
+        self.gravar([("A", 200)])
+        self.gravar([("A", 200)], sinalizador="P02")
+        dados, _, _ = self.preparar(None)
+        self.assertEqual(len(dados["y_train"]), 280)
+
+    def test_sem_bloco_completo_os_curtos_continuam_no_treino(self):
+        self.gravar([("A", 50)])
+        self.gravar([("A", 60)])
+        dados, _, _ = self.preparar(self.legado([("A", 200)]))
+        self.assertEqual(len(dados["y_train"]), 250)
+
+    def test_sem_legado_so_entram_as_sessoes(self):
+        self.gravar([("A", 200)])
+        _, classes, _ = self.preparar(None)
+        self.assertEqual(classes, ["A"])
+
+    def test_linha_de_comando_so_exclui_o_legado_com_a_flag(self):
+        for argv, legado in (([], preprocessar.ARQUIVO_LEGADO), (["--sem-legado"], None)):
+            with mock.patch.object(preprocessar, "preparar_dados_pontos") as preparo:
+                preprocessar.main(argv)
+            preparo.assert_called_once_with(legado)
 
     def test_bloco_curto_soma_no_treino_com_aviso(self):
         self.gravar([("A", 50)])
